@@ -1,0 +1,28 @@
+.gitea/ISSUE_TEMPLATE/bug_report.md
+  h_4459119a07b1c2 1-48
+.gitea/ISSUE_TEMPLATE/feature_request.md
+  h_4459119a07b1c2 1-35
+.gitea/PULL_REQUEST_TEMPLATE/pull_request_template.md
+  h_4459119a07b1c2 1-70
+.github/workflows/ci.yml
+  h_4459119a07b1c2 1-99
+.github/workflows/release.yml
+  h_4459119a07b1c2 1-49
+ROADMAP.md
+  h_4459119a07b1c2 1-347
+docs/COMMUNITY_GUIDE.md
+  h_4459119a07b1c2 1-490
+docs/SIG_INCUBATION_APPLICATION.md
+  h_4459119a07b1c2 1-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "509bba911030eb3c48746116cb7e5456969bc1c4",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
