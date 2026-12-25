@@ -101,8 +101,8 @@ cd oh-arsenal
 
 ```bash
 # 更新主分支
-git checkout main
-git pull upstream main
+git checkout master
+git pull upstream master
 
 # 创建特性分支
 git checkout -b feat/add-new-feature
