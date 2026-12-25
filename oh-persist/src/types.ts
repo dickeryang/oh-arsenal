@@ -1,0 +1,264 @@
+/**
+ * OH-Arsenal 持久化类型定义
+ * 
+ * @packageDocumentation
+ */
+
+/**
+ * 持久化适配器类型
+ */
+export type PersistAdapterType = 'preferences' | 'relationalStore' | 'file' | 'custom';
+
+/**
+ * 序列化器类型
+ */
+export type SerializerType = 'json' | 'messagepack' | 'custom';
+
+/**
+ * 持久化策略
+ */
+export type PersistStrategy = 'immediate' | 'lazy' | 'incremental';
+
+/**
+ * 持久化配置
+ */
+export interface PersistConfig {
+  /**
+   * 适配器类型
+   */
+  adapter: PersistAdapterType;
+  
+  /**
+   * 存储键名
+   */
+  key: string;
+  
+  /**
+   * 序列化器类型
+   * @default 'json'
+   */
+  serializer?: SerializerType;
+  
+  /**
+   * 持久化策略
+   * @default 'lazy'
+   */
+  strategy?: PersistStrategy;
+  
+  /**
+   * 只持久化部分字段
+   */
+  pick?: string[];
+  
+  /**
+   * 排除的字段
+   */
+  omit?: string[];
+  
+  /**
+   * 版本号（用于迁移）
+   */
+  version?: number;
+  
+  /**
+   * 版本迁移函数
+   */
+  migrate?: (state: any, fromVersion: number) => any;
+  
+  /**
+   * 延迟持久化的延迟时间（毫秒）
+   * @default 500
+   */
+  delay?: number;
+  
+  /**
+   * 是否加密
+   * @default false
+   */
+  encrypt?: boolean;
+  
+  /**
+   * 加密密钥（如果 encrypt 为 true）
+   */
+  encryptionKey?: string;
+  
+  /**
+   * 压缩（如果序列化器支持）
+   * @default false
+   */
+  compress?: boolean;
+}
+
+/**
+ * 序列化器接口
+ */
+export interface Serializer<T = any> {
+  /**
+   * 序列化对象
+   */
+  serialize(data: T): string | Uint8Array;
+  
+  /**
+   * 反序列化数据
+   */
+  deserialize(data: string | Uint8Array): T;
+  
+  /**
+   * 获取序列化格式名称
+   */
+  getFormat(): string;
+}
+
+/**
+ * 持久化适配器接口
+ */
+export interface PersistAdapter {
+  /**
+   * 存储数据
+   */
+  set(key: string, value: string | Uint8Array): Promise<void>;
+  
+  /**
+   * 读取数据
+   */
+  get(key: string): Promise<string | Uint8Array | null>;
+  
+  /**
+   * 删除数据
+   */
+  delete(key: string): Promise<void>;
+  
+  /**
+   * 检查键是否存在
+   */
+  has(key: string): Promise<boolean>;
+  
+  /**
+   * 清除所有数据
+   */
+  clear(): Promise<void>;
+}
+
+/**
+ * 持久化统计信息
+ */
+export interface PersistStats {
+  /**
+   * 总持久化次数
+   */
+  persistCount: number;
+  
+  /**
+   * 总加载次数
+   */
+  loadCount: number;
+  
+  /**
+   * 总清除次数
+   */
+  clearCount: number;
+  
+  /**
+   * 平均持久化耗时（毫秒）
+   */
+  avgPersistDuration: number;
+  
+  /**
+   * 平均加载耗时（毫秒）
+   */
+  avgLoadDuration: number;
+  
+  /**
+   * 存储大小（字节）
+   */
+  storageSize: number;
+}
+
+/**
+ * 版本迁移记录
+ */
+export interface MigrationRecord {
+  /**
+   * 源版本
+   */
+  fromVersion: number;
+  
+  /**
+   * 目标版本
+   */
+  toVersion: number;
+  
+  /**
+   * 迁移时间
+   */
+  timestamp: number;
+  
+  /**
+   * 是否成功
+   */
+  success: boolean;
+  
+  /**
+   * 错误信息（如果失败）
+   */
+  error?: string;
+}
+
+/**
+ * 错误码枚举
+ */
+export enum PersistErrorCode {
+  /**
+   * 适配器未找到
+   */
+  ADAPTER_NOT_FOUND = 'ADAPTER_NOT_FOUND',
+  
+  /**
+   * 序列化器未找到
+   */
+  SERIALIZER_NOT_FOUND = 'SERIALIZER_NOT_FOUND',
+  
+  /**
+   * 持久化失败
+   */
+  PERSIST_FAILED = 'PERSIST_FAILED',
+  
+  /**
+   * 加载失败
+   */
+  LOAD_FAILED = 'LOAD_FAILED',
+  
+  /**
+   * 清除失败
+   */
+  CLEAR_FAILED = 'CLEAR_FAILED',
+  
+  /**
+   * 迁移失败
+   */
+  MIGRATION_FAILED = 'MIGRATION_FAILED',
+  
+  /**
+   * 加密失败
+   */
+  ENCRYPTION_FAILED = 'ENCRYPTION_FAILED',
+  
+  /**
+   * 解密失败
+   */
+  DECRYPTION_FAILED = 'DECRYPTION_FAILED',
+}
+
+/**
+ * 持久化错误
+ */
+export class PersistError extends Error {
+  constructor(
+    message: string,
+    public code: PersistErrorCode,
+    public key?: string
+  ) {
+    super(message);
+    this.name = 'PersistError';
+  }
+}

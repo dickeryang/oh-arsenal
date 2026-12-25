@@ -1,0 +1,68 @@
+/**
+ * OH-Arsenal 持久化模块
+ * 
+ * 提供状态持久化、加载、版本迁移和多种存储适配器
+ * 
+ * @packageDocumentation
+ * 
+ * @example
+ * ```typescript
+ * import { createPersistor } from '@oh-arsenal/persist';
+ * 
+ * // 创建持久化器
+ * const persistor = createPersistor({
+ *   adapter: 'preferences',
+ *   key: 'user_store',
+ *   strategy: 'lazy',
+ *   version: 2,
+ *   migrate: (state, fromVersion) => {
+ *     if (fromVersion === 1) {
+ *       state.settings.theme = 'light';
+ *     }
+ *     return state;
+ *   }
+ * });
+ * 
+ * // 持久化状态
+ * await persistor.persist({ token: 'abc123', settings: { theme: 'dark' } });
+ * 
+ * // 加载状态
+ * const state = await persistor.load();
+ * 
+ * // 清除数据
+ * await persistor.clear();
+ * ```
+ */
+
+// 导出核心类
+export { Persistor, createPersistor } from './persistor';
+
+// 导出序列化器
+export { JsonSerializer, MessagePackSerializer, SerializerFactory, createSerializer } from './serializer';
+
+// 导出适配器
+export { 
+  PreferencesAdapter, 
+  RelationalStoreAdapter, 
+  FileAdapter,
+  AdapterFactory,
+  createAdapter 
+} from './adapter';
+
+// 导出类型定义
+export type {
+  PersistAdapterType,
+  SerializerType,
+  PersistStrategy,
+  PersistConfig,
+  Serializer,
+  PersistAdapter,
+  PersistStats,
+  MigrationRecord,
+} from './types';
+
+// 导出错误类型
+export { PersistError, PersistErrorCode } from './types';
+
+// 导出版本信息
+export const VERSION = '0.1.0';
