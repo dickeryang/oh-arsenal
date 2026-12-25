@@ -1,0 +1,135 @@
+/**
+ * OH-Arsenal 依赖注入类型定义
+ * 
+ * @packageDocumentation
+ */
+
+/**
+ * 作用域类型
+ * 
+ * - `singleton`: 单例模式，容器中只创建一个实例
+ * - `transient`: 临时模式，每次解析都创建新实例
+ * - `module`: 模块模式，每个模块一个实例
+ */
+export type Scope = 'singleton' | 'transient' | 'module';
+
+/**
+ * Provider 定义
+ */
+export interface Provider {
+  /**
+   * 工厂函数，用于创建依赖实例
+   */
+  factory: () => any;
+  
+  /**
+   * 作用域
+   */
+  scope: Scope;
+  
+  /**
+   * 依赖的其他 Provider 名称列表
+   */
+  dependencies?: string[];
+}
+
+/**
+ * 依赖注入配置
+ */
+export interface InjectionConfig {
+  /**
+   * 是否启用循环依赖检测
+   * @default true
+   */
+  enableCircularDependencyDetection?: boolean;
+  
+  /**
+   * 是否启用调试模式
+   * @default false
+   */
+  enableDebug?: boolean;
+}
+
+/**
+ * 依赖解析结果
+ */
+export interface ResolveResult<T = any> {
+  /**
+   * 解析出的实例
+   */
+  instance: T;
+  
+  /**
+   * 是否为缓存实例（singleton 作用域）
+   */
+  cached: boolean;
+  
+  /**
+   * 解析耗时（毫秒）
+   */
+  duration: number;
+}
+
+/**
+ * 容器统计信息
+ */
+export interface ContainerStats {
+  /**
+   * 注册的 Provider 数量
+   */
+  providerCount: number;
+  
+  /**
+   * 缓存的实例数量
+   */
+  instanceCount: number;
+  
+  /**
+   * 总解析次数
+   */
+  resolveCount: number;
+  
+  /**
+   * 缓存命中率
+   */
+  cacheHitRate: number;
+}
+
+/**
+ * 错误码枚举
+ */
+export enum InjectErrorCode {
+  /**
+   * Provider 未找到
+   */
+  PROVIDER_NOT_FOUND = 'PROVIDER_NOT_FOUND',
+  
+  /**
+   * 循环依赖
+   */
+  CIRCULAR_DEPENDENCY = 'CIRCULAR_DEPENDENCY',
+  
+  /**
+   * 工厂函数错误
+   */
+  FACTORY_ERROR = 'FACTORY_ERROR',
+  
+  /**
+   * 类型错误
+   */
+  TYPE_ERROR = 'TYPE_ERROR',
+}
+
+/**
+ * 依赖注入错误
+ */
+export class InjectError extends Error {
+  constructor(
+    message: string,
+    public code: InjectErrorCode,
+    public provider?: string
+  ) {
+    super(message);
+    this.name = 'InjectError';
+  }
+}
