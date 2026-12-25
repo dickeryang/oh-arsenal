@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 620" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#546e7a"/>
+    </marker>
+  </defs>
+
+  <!-- 用户代码 -->
+  <rect x="240" y="20" width="240" height="50" rx="25" fill="#e3f2fd" stroke="#1976d2" stroke-width="2"/>
+  <text x="360" y="50" text-anchor="middle" font-size="14" font-weight="bold" fill="#0d47a1">用户代码</text>
+
+  <line x1="360" y1="70" x2="360" y2="100" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Channel.publish -->
+  <rect x="220" y="105" width="280" height="55" rx="8" fill="#ffffff" stroke="#1976d2" stroke-width="1.5"/>
+  <text x="360" y="128" text-anchor="middle" font-size="14" font-weight="bold" fill="#1565c0">Channel.publish(event, payload)</text>
+  <text x="360" y="148" text-anchor="middle" font-size="12" fill="#546e7a">类型安全发布</text>
+
+  <line x1="360" y1="160" x2="360" y2="190" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 获取 listeners -->
+  <rect x="220" y="195" width="280" height="55" rx="8" fill="#ffffff" stroke="#1976d2" stroke-width="1.5"/>
+  <text x="360" y="218" text-anchor="middle" font-size="14" font-weight="bold" fill="#1565c0">获取 listeners</text>
+  <text x="360" y="238" text-anchor="middle" font-size="12" fill="#546e7a">按 priority 排序</text>
+
+  <line x1="360" y1="250" x2="360" y2="280" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 遍历 listeners -->
+  <rect x="240" y="285" width="240" height="50" rx="8" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="360" y="315" text-anchor="middle" font-size="14" font-weight="bold" fill="#f57f17">遍历 listeners（逐个处理）</text>
+
+  <line x1="360" y1="335" x2="360" y2="365" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 判断：过滤器 -->
+  <polygon points="360,370 470,415 360,460 250,415" fill="#fff8e1" stroke="#f9a825" stroke-width="2"/>
+  <text x="360" y="410" text-anchor="middle" font-size="13" font-weight="bold" fill="#f57f17">过滤器通过？</text>
+  <text x="360" y="428" text-anchor="middle" font-size="11" fill="#90a4ae">options.filter</text>
+
+  <!-- 否 → 跳过 -->
+  <line x1="250" y1="415" x2="120" y2="415" stroke="#90a4ae" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="185" y="407" text-anchor="middle" font-size="12" fill="#90a4ae">否</text>
+  <rect x="20" y="390" width="100" height="50" rx="8" fill="#eceff1" stroke="#90a4ae" stroke-width="1.5"/>
+  <text x="70" y="411" text-anchor="middle" font-size="12" font-weight="bold" fill="#607d8b">跳过</text>
+  <text x="70" y="429" text-anchor="middle" font-size="11" fill="#90a4ae">该监听器</text>
+
+  <!-- 是 → 执行 handler -->
+  <line x1="360" y1="460" x2="360" y2="490" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="375" y="478" font-size="12" fill="#43a047">是</text>
+
+  <!-- 执行 handler -->
+  <rect x="240" y="495" width="240" height="50" rx="8" fill="#ffffff" stroke="#1976d2" stroke-width="1.5"/>
+  <text x="360" y="525" text-anchor="middle" font-size="14" font-weight="bold" fill="#1565c0">执行 handler(payload)</text>
+
+  <line x1="360" y1="545" x2="360" y2="570" stroke="#546e7a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- 判断：once？ -->
+  <polygon points="360,575 450,605 360,635 270,605" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5" transform="translate(0,-15)"/>
+
+  <!-- once 分支说明 -->
+  <text x="480" y="595" font-size="12" fill="#ef6c00">once → 自动取消订阅</text>
+  <text x="480" y="613" font-size="12" fill="#43a047">非 once → 保持订阅</text>
+
+  <!-- 完成 -->
+  <rect x="280" y="580" width="160" height="35" rx="17" fill="#e8f5e9" stroke="#43a047" stroke-width="2" transform="translate(0,5)"/>
+  <text x="360" y="602" text-anchor="middle" font-size="13" font-weight="bold" fill="#1b5e20">完成</text>
+
+  <!-- 错误处理标注 -->
+  <rect x="540" y="495" width="160" height="80" rx="8" fill="#ffebee" stroke="#e53935" stroke-width="1.5"/>
+  <text x="620" y="515" text-anchor="middle" font-size="12" font-weight="bold" fill="#c62828">错误处理策略</text>
+  <text x="620" y="535" text-anchor="middle" font-size="11" fill="#546e7a">throw / log / ignore</text>
+  <text x="620" y="553" text-anchor="middle" font-size="11" fill="#90a4ae">handler 异常时触发</text>
+</svg>

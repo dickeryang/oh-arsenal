@@ -51,30 +51,7 @@
 
 ### 分层架构
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                    应用层（ArkTS）                      │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌─────────┐ │
-│  │oh-inject │  │ oh-state  │  │oh-bridge │  │oh-persist│ │
-│  │   (DI)   │  │  (State)  │  │  (Event) │  │(Persist) │ │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └────┬─────┘ │
-│       └─────────────┴─────────────┴─────────────┘        │
-└─────────────────────────────────────────────────────────┘
-                           │
-┌──────────────────────────┼────────────────────────────────┐
-│            NAPI 桥接层（C++）                              │
-│  ┌────────────────────────────────────────────────┐    │
-│  │           Core Engine (C++)                    │    │
-│  │  • DependencyGraph  • StateNotifier           │    │
-│  │  • EventBusScheduler • PersistenceAdapter     │    │
-│  └────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────┘
-                           │
-┌──────────────────────────┼────────────────────────────────┐
-│           OpenHarmony System API                         │
-│  • preferences  • relational_store  • CommonEvent       │
-└─────────────────────────────────────────────────────────┘
-```
+![OH-Arsenal 分层架构](./img/architecture-layers.svg)
 
 ### 层级职责
 
@@ -521,96 +498,19 @@ migrateState(state: any) {
 
 ### 状态管理数据流
 
-```
-用户代码
-   │
-   ▼
-Store.state（Proxy 代理）
-   │
-   ▼
-ReactiveState.get/set（拦截）
-   │
-   ├─► DependencyTracker.track（追踪依赖）
-   │
-   └─► DependencyTracker.notify（通知更新）
-         │
-         ▼
-   queueMicrotask（批量更新）
-         │
-         ▼
-   subscribers（订阅者回调）
-         │
-         ▼
-   UI 重渲染
-```
+![状态管理数据流](./img/dataflow-state.svg)
 
 ### 依赖注入数据流
 
-```
-用户代码
-   │
-   ▼
-Container.resolve(key)
-   │
-   ├─► 检查 Provider 是否存在
-   │
-   ├─► 检查循环依赖
-   │
-   ├─► Singleton？返回缓存实例
-   │
-   └─► Transient？调用 factory
-         │
-         ▼
-   返回实例
-```
+![依赖注入数据流](./img/dataflow-inject.svg)
 
 ### 事件总线数据流
 
-```
-用户代码
-   │
-   ▼
-Channel.publish(event, payload)
-   │
-   ▼
-获取 listeners（按优先级排序）
-   │
-   ▼
-遍历 listeners
-   │
-   ├─► 检查过滤器
-   │
-   ├─► 执行 handler
-   │
-   └─► once？自动取消订阅
-         │
-         ▼
-   完成
-```
+![事件总线数据流](./img/dataflow-bridge.svg)
 
 ### 持久化数据流
 
-```
-用户代码
-   │
-   ▼
-Persistor.persist(state)
-   │
-   ├─► 策略检查（immediate/lazy/incremental）
-   │
-   ├─► 过滤状态（pick/omit）
-   │
-   ├─► 版本迁移
-   │
-   ├─► 序列化
-   │
-   ├─► 加密（可选）
-   │
-   └─► Adapter.set(key, value)
-         │
-         ▼
-   系统 API（preferences/relationalStore/file）
-```
+![持久化数据流](./img/dataflow-persist.svg)
 
 ---
 
