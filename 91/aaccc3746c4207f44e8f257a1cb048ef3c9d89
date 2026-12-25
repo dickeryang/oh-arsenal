@@ -1,0 +1,26 @@
+README.md
+  h_4459119a07b1c2 176
+docs/guide/architecture.md
+  h_4459119a07b1c2 54,501,505,509,513
+docs/guide/img/architecture-layers.svg
+  h_4459119a07b1c2 1-63
+docs/guide/img/dataflow-bridge.svg
+  h_4459119a07b1c2 1-72
+docs/guide/img/dataflow-inject.svg
+  h_4459119a07b1c2 1-81
+docs/guide/img/dataflow-persist.svg
+  h_4459119a07b1c2 1-82
+docs/guide/img/dataflow-state.svg
+  h_4459119a07b1c2 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "91aaccc3746c4207f44e8f257a1cb048ef3c9d89",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
