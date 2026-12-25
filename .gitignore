@@ -42,21 +42,7 @@ temp/
 build/
 out/
 
-# 进度跟踪文档（仅本地保留，不提交）
-INIT_COMPLETE.md
-PROJECT_SUMMARY.md
-GIT_SETUP_COMPLETE.md
-PUSH_COMPLETE.md
-EXECUTION_SUMMARY.md
-P2_EXECUTION_SUMMARY.md
-P2_COMPLETE_SUMMARY.md
-P3_COMPLETE_SUMMARY.md
-P4_COMPLETE_SUMMARY.md
-P4_FINAL_SUMMARY.md
-docs/PROJECT_INITIALIZATION.md
-
-# 内部资料（仅本地保留，不提交）
-docs/OPEN_SOURCE_SUPPORT_APPLICATION.md
-docs/SIG_INCUBATION_APPLICATION.md
-docs/DEVELOPMENT_PLAN.md
-docs/PROJECT_WHITEPAPER.md
+# 本地文档（仅本地保留，不提交）
+# progress/  - 开发进度跟踪快照
+# internal/  - 内部资料（申请材料、白皮书、开发计划）
+.local-docs/
