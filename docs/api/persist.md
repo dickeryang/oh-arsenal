@@ -1,0 +1,749 @@
+# oh-persist API 参考
+
+> 持久化模块完整 API 文档
+
+---
+
+## 目录
+
+- [createPersistor](#createpersistor)
+- [Persistor](#persistor)
+- [Serializer](#serializer)
+- [Adapter](#adapter)
+- [完整示例](#完整示例)
+
+---
+
+## createPersistor
+
+### 概述
+
+`createPersistor` 是创建持久化器实例的工厂函数。
+
+### 函数签名
+
+```typescript
+function createPersistor(config: PersistConfig): Persistor
+```
+
+**参数**：
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `config` | `PersistConfig` | 是 | 持久化配置 |
+
+**返回值**：`Persistor` - 持久化器实例
+
+### PersistConfig
+
+```typescript
+interface PersistConfig {
+  adapter: PersistAdapterType;           // 适配器类型
+  key: string;                           // 存储键名
+  serializer?: SerializerType;            // 序列化器类型
+  strategy?: PersistStrategy;            // 持久化策略
+  pick?: string[];                       // 只持久化部分字段
+  omit?: string[];                       // 排除的字段
+  version?: number;                     // 版本号
+  migrate?: (state, fromVersion) => any; // 版本迁移函数
+  delay?: number;                       // 延迟时间（毫秒）
+  encrypt?: boolean;                   // 是否加密
+  encryptionKey?: string;               // 加密密钥
+  compress?: boolean;                  // 是否压缩
+}
+```
+
+**字段说明**：
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `adapter` | `PersistAdapterType` | 是 | - | 适配器类型 |
+| `key` | `string` | 是 | - | 存储键名 |
+| `serializer` | `SerializerType` | 否 | `'json'` | 序列化器类型 |
+| `strategy` | `PersistStrategy` | 否 | `'lazy'` | 持久化策略 |
+| `pick` | `string[]` | 否 | `[]` | 只持久化指定字段 |
+| `omit` | `string[]` | 否 | `[]` | 排除指定字段 |
+| `version` | `number` | 否 | `1` | 版本号 |
+| `migrate` | `Function` | 否 | `(state) => state` | 版本迁移函数 |
+| `delay` | `number` | 否 | `500` | 延迟持久化时间 |
+| `encrypt` | `boolean` | 否 | `false` | 是否加密 |
+| `encryptionKey` | `string` | 否 | `''` | 加密密钥 |
+| `compress` | `boolean` | 否 | `false` | 是否压缩 |
+
+**示例**：
+
+```typescript
+import { createPersistor } from '@oh-arsenal/persist';
+
+// 基础用法
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store'
+});
+
+// 完整配置
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  serializer: 'json',
+  strategy: 'lazy',
+  pick: ['token', 'settings'],
+  omit: ['password'],
+  version: 2,
+  migrate: (state, fromVersion) => {
+    if (fromVersion === 1) {
+      state.settings.theme = 'light';
+    }
+    return state;
+  },
+  delay: 500,
+  encrypt: false,
+  compress: false
+});
+```
+
+---
+
+## Persistor
+
+### 概述
+
+`Persistor` 是持久化的核心类，负责状态持久化、加载、版本迁移和策略管理。
+
+### 方法
+
+#### persist()
+
+持久化状态。
+
+```typescript
+async persist(state: any, immediate?: boolean): Promise<void>
+```
+
+**参数**：
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `state` | `any` | 是 | 要持久化的状态 |
+| `immediate` | `boolean` | 否 | 是否立即持久化（忽略延迟策略），默认 `false` |
+
+**throws**：
+
+- `PersistError` - 当持久化失败时
+
+**示例**：
+
+```typescript
+// 立即持久化
+await persistor.persist({ token: 'abc123' }, true);
+
+// 延迟持久化（根据策略）
+await persistor.persist({ token: 'abc123' });
+
+// 批量更新（延迟策略会合并）
+persistor.persist({ count: 1 });
+persistor.persist({ count: 2 });
+persistor.persist({ count: 3 });
+// 500ms 后只持久化一次：{ count: 3 }
+```
+
+#### load()
+
+加载状态。
+
+```typescript
+async load<T>(): Promise<T | null>
+```
+
+**返回值**：`T | null` - 加载的状态，如果不存在则返回 `null`
+
+**throws**：
+
+- `PersistError` - 当加载失败时
+
+**示例**：
+
+```typescript
+// 加载状态
+const state = await persistor.load();
+
+if (state) {
+  console.log('Loaded state:', state);
+} else {
+  console.log('No persisted state found');
+}
+
+// 带类型
+const userState = await persistor.load<UserState>();
+```
+
+#### clear()
+
+清除持久化数据。
+
+```typescript
+async clear(): Promise<void>
+```
+
+**throws**：
+
+- `PersistError` - 当清除失败时
+
+**示例**：
+
+```typescript
+await persistor.clear();
+console.log('Persisted data cleared');
+```
+
+#### exists()
+
+检查是否存在持久化数据。
+
+```typescript
+async exists(): Promise<boolean>
+```
+
+**返回值**：`boolean` - 是否存在
+
+**示例**：
+
+```typescript
+const hasData = await persistor.exists();
+console.log(hasData); // true or false
+```
+
+#### getStats()
+
+获取统计信息。
+
+```typescript
+getStats(): PersistStats
+```
+
+**返回值**：`PersistStats` - 统计信息
+
+**示例**：
+
+```typescript
+await persistor.persist({ data: 'test' });
+await persistor.load();
+
+const stats = persistor.getStats();
+console.log(stats);
+// {
+//   persistCount: 1,
+//   loadCount: 1,
+//   clearCount: 0,
+//   avgPersistDuration: 2.5,
+//   avgLoadDuration: 1.8,
+//   storageSize: 128
+// }
+```
+
+#### getMigrationHistory()
+
+获取迁移历史。
+
+```typescript
+getMigrationHistory(): MigrationRecord[]
+```
+
+**返回值**：`MigrationRecord[]` - 迁移历史记录
+
+**示例**：
+
+```typescript
+const history = persistor.getMigrationHistory();
+console.log(history);
+// [
+//   {
+//     fromVersion: 1,
+//     toVersion: 2,
+//     timestamp: 1234567890,
+//     success: true
+//   }
+// ]
+```
+
+---
+
+## Serializer
+
+### 概述
+
+`Serializer` 是序列化器接口，负责数据的序列化和反序列化。
+
+### 接口
+
+```typescript
+interface Serializer<T = any> {
+  serialize(data: T): string | Uint8Array;
+  deserialize(data: string | Uint8Array): T;
+  getFormat(): string;
+}
+```
+
+### 内置序列化器
+
+#### JsonSerializer
+
+JSON 序列化器。
+
+```typescript
+import { JsonSerializer } from '@oh-arsenal/persist';
+
+const serializer = new JsonSerializer();
+
+// 序列化
+const json = serializer.serialize({ name: 'Alice', age: 30 });
+// '{"name":"Alice","age":30}'
+
+// 反序列化
+const obj = serializer.deserialize(json);
+// { name: 'Alice', age: 30 }
+```
+
+#### MessagePackSerializer
+
+MessagePack 序列化器（二进制格式，更高效）。
+
+```typescript
+import { MessagePackSerializer } from '@oh-arsenal/persist';
+
+const serializer = new MessagePackSerializer();
+
+// 序列化
+const binary = serializer.serialize({ name: 'Alice', age: 30 });
+// Uint8Array [...]
+
+// 反序列化
+const obj = serializer.deserialize(binary);
+// { name: 'Alice', age: 30 }
+```
+
+### SerializerFactory
+
+序列化器工厂。
+
+```typescript
+import { SerializerFactory } from '@oh-arsenal/persist';
+
+// 注册自定义序列化器
+SerializerFactory.register('custom', new MyCustomSerializer());
+
+// 获取序列化器
+const serializer = SerializerFactory.get('custom');
+```
+
+---
+
+## Adapter
+
+### 概述
+
+`Adapter` 是持久化适配器接口，负责与存储后端交互。
+
+### 接口
+
+```typescript
+interface PersistAdapter {
+  set(key: string, value: string | Uint8Array): Promise<void>;
+  get(key: string): Promise<string | Uint8Array | null>;
+  delete(key: string): Promise<void>;
+  has(key: string): Promise<boolean>;
+  clear(): Promise<void>;
+}
+```
+
+### 内置适配器
+
+#### PreferencesAdapter
+
+系统偏好设置适配器。
+
+```typescript
+import { PreferencesAdapter } from '@oh-arsenal/persist';
+
+const adapter = new PreferencesAdapter();
+
+// 存储数据
+await adapter.set('user_token', 'abc123');
+
+// 读取数据
+const token = await adapter.get('user_token');
+
+// 删除数据
+await adapter.delete('user_token');
+
+// 检查存在
+const exists = await adapter.has('user_token');
+
+// 清除所有
+await adapter.clear();
+```
+
+#### RelationalStoreAdapter
+
+关系型数据库适配器。
+
+```typescript
+import { RelationalStoreAdapter } from '@oh-arsenal/persist';
+
+const adapter = new RelationalStoreAdapter('user_store');
+
+// 存储数据
+await adapter.set('user_123', JSON.stringify(user));
+
+// 读取数据
+const userData = await adapter.get('user_123');
+const user = JSON.parse(userData);
+
+// 删除数据
+await adapter.delete('user_123');
+```
+
+#### FileAdapter
+
+文件存储适配器。
+
+```typescript
+import { FileAdapter } from '@oh-arsenal/persist';
+
+const adapter = new FileAdapter('/data/storage/el2/base/files/');
+
+// 存储数据
+await adapter.set('user_data', JSON.stringify(user));
+
+// 读取数据
+const userData = await adapter.get('user_data');
+const user = JSON.parse(userData);
+
+// 删除数据
+await adapter.delete('user_data');
+```
+
+### AdapterFactory
+
+适配器工厂。
+
+```typescript
+import { AdapterFactory } from '@oh-arsenal/persist';
+
+// 注册自定义适配器
+AdapterFactory.register('custom', new MyCustomAdapter());
+
+// 获取适配器
+const adapter = AdapterFactory.get('custom');
+```
+
+---
+
+## 完整示例
+
+### 基础示例
+
+```typescript
+import { createPersistor } from '@oh-arsenal/persist';
+
+// 创建持久化器
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  strategy: 'immediate',
+  version: 1
+});
+
+// 持久化状态
+const userState = {
+  token: 'abc123',
+  profile: {
+    name: 'Alice',
+    email: 'alice@example.com'
+  },
+  settings: {
+    theme: 'dark',
+    language: 'en'
+  }
+};
+
+await persistor.persist(userState);
+console.log('State persisted');
+
+// 加载状态
+const loaded = await persistor.load<typeof userState>();
+console.log('Loaded state:', loaded);
+
+// 检查存在
+const exists = await persistor.exists();
+console.log('Exists:', exists); // true
+
+// 清除数据
+await persistor.clear();
+console.log('State cleared');
+```
+
+### 延迟持久化示例
+
+```typescript
+import { createPersistor } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'counter_store',
+  strategy: 'lazy',
+  delay: 1000  // 1秒后持久化
+});
+
+// 多次更新（只持久化最后一次）
+persistor.persist({ count: 1 });
+persistor.persist({ count: 2 });
+persistor.persist({ count: 3 });
+
+// 1秒后只持久化一次：{ count: 3 }
+await new Promise(resolve => setTimeout(resolve, 1100));
+
+const loaded = await persistor.load();
+console.log(loaded); // { count: 3 }
+```
+
+### 字段过滤示例
+
+```typescript
+import { createPersistor } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  pick: ['token', 'settings'],  // 只持久化 token 和 settings
+  omit: ['password']            // 排除 password
+});
+
+const state = {
+  token: 'abc123',
+  password: 'secret',    // 不会被持久化
+  settings: {
+    theme: 'dark'
+  },
+  profile: {           // 不会被持久化（不在 pick 中）
+    name: 'Alice'
+  }
+};
+
+await persistor.persist(state);
+
+const loaded = await persistor.load();
+console.log(loaded);
+// {
+//   token: 'abc123',
+//   settings: { theme: 'dark' }
+// }
+// 注意：password 和 profile 不存在
+```
+
+### 版本迁移示例
+
+```typescript
+import { createPersistor } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  version: 2,
+  migrate: (state, fromVersion) => {
+    // v1 -> v2 迁移
+    if (fromVersion === 1) {
+      console.log('Migrating from v1 to v2');
+      
+      // 添加新字段
+      state.settings = {
+        theme: 'light',
+        language: 'en'
+      };
+      
+      // 更新版本号
+      state.__version__ = 2;
+    }
+    
+    return state;
+  }
+});
+
+// 保存 v1 数据
+await persistor.persist({
+  token: 'abc123',
+  __version__: 1
+});
+
+// 加载触发迁移
+const loaded = await persistor.load();
+console.log(loaded);
+// {
+//   token: 'abc123',
+//   settings: { theme: 'light', language: 'en' },
+//   __version__: 2
+// }
+
+// 查看迁移历史
+const history = persistor.getMigrationHistory();
+console.log(history);
+// [{ fromVersion: 1, toVersion: 2, success: true, ... }]
+```
+
+### 加密示例
+
+```typescript
+import { createPersistor } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'secure_store',
+  encrypt: true,
+  encryptionKey: 'my-secret-key'
+});
+
+// 持久化（自动加密）
+await persistor.persist({
+  token: 'abc123',
+  sensitive: 'data'
+});
+
+// 加载（自动解密）
+const loaded = await persistor.load();
+console.log(loaded);
+// { token: 'abc123', sensitive: 'data' }
+
+// 直接读取适配器（看到加密数据）
+// 实际应该使用 AES 等更强的加密算法
+```
+
+### 错误处理示例
+
+```typescript
+import { createPersistor, PersistError, PersistErrorCode } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store'
+});
+
+try {
+  await persistor.persist({ data: 'test' });
+} catch (error) {
+  if (error instanceof PersistError) {
+    switch (error.code) {
+      case PersistErrorCode.PERSIST_FAILED:
+        console.error('Persist failed:', error.message);
+        break;
+      case PersistErrorCode.LOAD_FAILED:
+        console.error('Load failed:', error.message);
+        break;
+      case PersistErrorCode.MIGRATION_FAILED:
+        console.error('Migration failed:', error.message);
+        break;
+      default:
+        console.error('Unknown error:', error.message);
+    }
+    
+    if (error.key) {
+      console.error('Key:', error.key);
+    }
+  }
+}
+```
+
+---
+
+## 最佳实践
+
+### 1. 选择合适的持久化策略
+
+```typescript
+// ✅ 好的做法：频繁更新使用延迟策略
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'counter_store',
+  strategy: 'lazy',  // 合并多次更新
+  delay: 500
+});
+
+// ✅ 好的做法：重要数据使用立即策略
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'auth_store',
+  strategy: 'immediate'  // 立即持久化
+});
+
+// ❌ 避免：所有数据都立即持久化（性能差）
+```
+
+### 2. 使用字段过滤减少存储
+
+```typescript
+// ✅ 好的做法：只持久化必要字段
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  pick: ['token', 'settings']  // 只持久化必要的字段
+});
+
+// ❌ 避免：持久化所有字段（包括敏感信息）
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store'
+  // 没有过滤，所有字段都被持久化
+});
+```
+
+### 3. 使用版本迁移保证兼容性
+
+```typescript
+// ✅ 好的做法：使用版本迁移
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  version: 2,
+  migrate: (state, fromVersion) => {
+    if (fromVersion === 1) {
+      // v1 -> v2 迁移逻辑
+    }
+    return state;
+  }
+});
+
+// ❌ 避免：不使用版本迁移（旧数据可能导致错误）
+```
+
+### 4. 敏感数据使用加密
+
+```typescript
+// ✅ 好的做法：敏感数据加密
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'secure_store',
+  encrypt: true,
+  encryptionKey: 'my-secret-key'
+});
+
+// ❌ 避免：敏感数据明文存储
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store'
+  // 没有加密，token 明文存储
+});
+```
+
+### 5. 及时清除不再需要的数据
+
+```typescript
+// ✅ 好的做法：及时清除
+await persistor.clear();
+
+// ❌ 避免：不清除（占用存储空间）
+```
+
+---
+
+**文档版本**：v1.0  
+**最后更新**：2026-12-25  
+**维护者**：行者 <dickeryang@foxmail.com>
