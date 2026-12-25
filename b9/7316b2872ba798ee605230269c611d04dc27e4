@@ -1,0 +1,26 @@
+oh-bridge/src/channel.ts
+  h_4459119a07b1c2 1-308
+oh-bridge/src/decorators.ts
+  h_4459119a07b1c2 1-159
+oh-bridge/src/event-bus.ts
+  h_4459119a07b1c2 1-168
+oh-bridge/src/index.ts
+  h_4459119a07b1c2 1-62
+oh-bridge/src/types.ts
+  h_4459119a07b1c2 1-164
+oh-bridge/tests/channel.test.ts
+  h_4459119a07b1c2 1-271
+oh-bridge/tests/event-bus.test.ts
+  h_4459119a07b1c2 1-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b97316b2872ba798ee605230269c611d04dc27e4",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
