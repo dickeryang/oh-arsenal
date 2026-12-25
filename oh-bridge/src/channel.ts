@@ -89,13 +89,13 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
           return;
         }
         
-        // 执行处理器
-        await wrapper.handler(payload);
-        
-        // 如果是 once，自动取消订阅
+        // 如果是 once，先自动取消订阅，确保处理器内再次 publish 同一事件时不会重复触发
         if (wrapper.options.once) {
           this.unsubscribe(event, wrapper.handler);
         }
+        
+        // 执行处理器
+        await wrapper.handler(payload);
       } catch (error) {
         this.handleError(error, event);
       }

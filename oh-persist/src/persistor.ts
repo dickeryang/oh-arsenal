@@ -55,7 +55,7 @@ export class Persistor {
    * @param immediate - 是否立即持久化（忽略延迟策略）
    */
   async persist(state: any, immediate: boolean = false): Promise<void> {
-    const startTime = Date.now();
+    const startTime = this.now();
     
     // 检查是否需要立即持久化
     if (!immediate && this.config.strategy === 'lazy') {
@@ -73,11 +73,11 @@ export class Persistor {
       // 过滤状态（pick/omit）
       const filteredState = this.filterState(state);
       
-      // 版本迁移（如果需要）
-      const migratedState = await this.migrateState(filteredState);
+      // 保存时不执行版本迁移：原样存储，迁移延迟到 load() 读取时执行，
+      // 这样旧版本数据可以保留到读取时再升级，避免写入即失败
       
       // 序列化
-      let serialized = this.serializer.serialize(migratedState);
+      let serialized = this.serializer.serialize(filteredState);
       
       // 加密（如果需要）
       if (this.config.encrypt && this.config.encryptionKey) {
@@ -93,7 +93,7 @@ export class Persistor {
       await this.adapter.set(this.config.key, serialized);
       
       // 更新统计
-      const duration = Date.now() - startTime;
+      const duration = this.now() - startTime;
       this.stats.persistCount++;
       this.totalPersistDuration += duration;
       this.stats.avgPersistDuration = this.totalPersistDuration / this.stats.persistCount;
@@ -103,6 +103,10 @@ export class Persistor {
       this.lastSnapshot = { ...filteredState };
       
     } catch (error) {
+      // 透传内部 PersistError（如迁移失败），保留原始错误码
+      if (error instanceof PersistError) {
+        throw error;
+      }
       throw new PersistError(
         `Persist failed: ${error instanceof Error ? error.message : String(error)}`,
         PersistErrorCode.PERSIST_FAILED,
@@ -115,7 +119,7 @@ export class Persistor {
    * 加载状态
    */
   async load<T>(): Promise<T | null> {
-    const startTime = Date.now();
+    const startTime = this.now();
     
     try {
       // 读取数据
@@ -137,7 +141,7 @@ export class Persistor {
       state = await this.migrateState(state);
       
       // 更新统计
-      const duration = Date.now() - startTime;
+      const duration = this.now() - startTime;
       this.stats.loadCount++;
       this.totalLoadDuration += duration;
       this.stats.avgLoadDuration = this.totalLoadDuration / this.stats.loadCount;
@@ -148,12 +152,29 @@ export class Persistor {
       return state as T;
       
     } catch (error) {
+      // 透传内部 PersistError（如迁移失败），保留原始错误码
+      if (error instanceof PersistError) {
+        throw error;
+      }
       throw new PersistError(
         `Load failed: ${error instanceof Error ? error.message : String(error)}`,
         PersistErrorCode.LOAD_FAILED,
         this.config.key
       );
     }
+  }
+  
+  /**
+   * 高精度时间戳（毫秒，支持小数）
+   * 
+   * Date.now() 在操作过快时返回相同值导致 duration 为 0，
+   * 优先使用 performance.now() 保证统计有效性。
+   */
+  private now(): number {
+    if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+      return performance.now();
+    }
+    return Date.now();
   }
   
   /**

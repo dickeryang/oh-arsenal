@@ -188,7 +188,7 @@ describe('Channel', () => {
     
     it('should not throw error when unsubscribing non-existent event', () => {
       expect(() => {
-        channel.unsubscribe('nonexistent');
+        channel.unsubscribe('nonexistent' as any);
       }).not.toThrow();
     });
   });

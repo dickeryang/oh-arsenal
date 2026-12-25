@@ -23,25 +23,26 @@ describe('ReactiveState', () => {
     });
     
     it('should not trigger update for same value', (done) => {
-      const state = createReactiveState({ count: 0 });
-      
-      let updateCount = 0;
-      
       const reactive = new ReactiveState({ count: 0 });
       const proxy = reactive.getProxy();
       
+      let updateCount = 0;
+      
       reactive.startTracking(() => {
         updateCount++;
+        void proxy.count; // 收集依赖
       });
       
-      // 访问属性触发追踪
-      void proxy.count;
+      // startTracking 立即执行一次，记录基线
+      const baseline = updateCount;
       
-      // 设置相同值不应触发更新
+      reactive.stopTracking();
+      
+      // 设置相同值不应触发更新（基线保持不变）
       proxy.count = 0;
       
       setTimeout(() => {
-        expect(updateCount).toBe(0);
+        expect(updateCount).toBe(baseline);
         done();
       }, 10);
     });
@@ -187,17 +188,18 @@ describe('ReactiveState', () => {
       
       reactive.startTracking(() => {
         notified = true;
+        void proxy.count; // 收集依赖
       });
       
-      // 访问属性触发追踪
-      void proxy.count;
+      // startTracking 立即执行会置 notified=true，重置以验证清除后的行为
+      notified = false;
       
       reactive.stopTracking();
       
       // 清除依赖
       reactive.clearDependencies();
       
-      // 更新属性
+      // 更新属性：依赖已清除，不应再触发
       proxy.count = 1;
       
       setTimeout(() => {

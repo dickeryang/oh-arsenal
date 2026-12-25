@@ -1,4 +1,5 @@
 import { Persistor, createPersistor } from '../src/persistor';
+import { AdapterFactory } from '../src/adapter';
 import { PersistError, PersistErrorCode } from '../src/types';
 
 /**
@@ -197,7 +198,7 @@ describe('Persistor', () => {
       await migratePersistor.persist(v1State);
       
       // 加载应该触发迁移
-      const loaded = await migratePersistor.load();
+      const loaded = await migratePersistor.load<any>();
       
       expect(loaded).toHaveProperty('settings');
       expect(loaded.settings).toEqual({ theme: 'light' });
@@ -320,14 +321,14 @@ describe('Persistor', () => {
         clear: () => Promise.resolve(),
       };
       
+      // 注册失败适配器（custom 类型必须先在工厂注册）
+      AdapterFactory.register('custom', failAdapter);
+      
       const failPersistor = new Persistor({
         adapter: 'custom',
         key: 'fail_store',
         strategy: 'immediate',
       });
-      
-      // 替换适配器（简化实现）
-      (failPersistor as any).adapter = failAdapter;
       
       await expect(failPersistor.persist({ data: 'test' })).rejects.toThrow(PersistError);
       
@@ -336,6 +337,8 @@ describe('Persistor', () => {
       } catch (error) {
         expect((error as PersistError).code).toBe(PersistErrorCode.PERSIST_FAILED);
       }
+      
+      AdapterFactory.clear();
     });
     
     it('should throw PersistError on load failure', async () => {
@@ -348,14 +351,14 @@ describe('Persistor', () => {
         clear: () => Promise.resolve(),
       };
       
+      // 注册失败适配器（custom 类型必须先在工厂注册）
+      AdapterFactory.register('custom', failAdapter);
+      
       const failPersistor = new Persistor({
         adapter: 'custom',
         key: 'fail_load_store',
         strategy: 'immediate',
       });
-      
-      // 替换适配器（简化实现）
-      (failPersistor as any).adapter = failAdapter;
       
       await expect(failPersistor.load()).rejects.toThrow(PersistError);
       
@@ -364,6 +367,8 @@ describe('Persistor', () => {
       } catch (error) {
         expect((error as PersistError).code).toBe(PersistErrorCode.LOAD_FAILED);
       }
+      
+      AdapterFactory.clear();
     });
   });
   

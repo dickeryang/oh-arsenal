@@ -147,6 +147,10 @@ export class Container {
       
       return instance as T;
     } catch (error) {
+      // 透传内部 InjectError（如循环依赖、嵌套 Provider 未找到），避免被包装成 FACTORY_ERROR 丢失错误码
+      if (error instanceof InjectError) {
+        throw error;
+      }
       throw new InjectError(
         `Factory error for provider: ${key}: ${error instanceof Error ? error.message : String(error)}`,
         InjectErrorCode.FACTORY_ERROR,

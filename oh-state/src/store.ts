@@ -7,31 +7,35 @@ import { ReactiveState } from './reactive';
  */
 export class StoreImpl<S extends object> implements Store<S> {
   public readonly name: string;
-  private state: ReactiveState<S>;
+  private reactive: ReactiveState<S>;
   private initialState: S;
-  private actions: Record<string, (this: StoreImpl<S>, ...args: any[]) => any> = {};
-  private getters: Record<string, (this: StoreImpl<S>) => any> = {};
+  private actions: Record<string, (...args: any[]) => any> = {};
+  private getters: Record<string, () => any> = {};
   private subscribers: Set<(state: S) => void> = new Set();
   private persistConfig?: PersistConfig;
   private updateQueue: Set<string> = new Set();
   private persistTimer?: ReturnType<typeof setTimeout>;
+  private notifyScheduled: boolean = false;
   
   constructor(name: string, definition: StoreDefinition<S>) {
     this.name = name;
     this.initialState = definition.state();
-    this.state = new ReactiveState(this.initialState);
+    this.reactive = new ReactiveState(this.initialState);
+    
+    // 将属性级变更接入订阅者通知调度（批量合并 + 错误保护由 notifySubscribers 保证）
+    this.reactive.onChange(() => this.notifySubscribers());
     
     // 注册 actions
     if (definition.actions) {
       Object.entries(definition.actions).forEach(([key, action]) => {
-        this.actions[key] = action.bind(this) as any;
+        this.actions[key] = (action as Function).bind(this) as (...args: any[]) => any;
       });
     }
     
     // 注册 getters
     if (definition.getters) {
       Object.entries(definition.getters).forEach(([key, getter]) => {
-        this.getters[key] = getter.bind(this) as any;
+        this.getters[key] = (getter as Function).bind(this) as () => any;
       });
     }
     
@@ -41,9 +45,12 @@ export class StoreImpl<S extends object> implements Store<S> {
   
   /**
    * 获取状态（只读）
+   * 
+   * 通过 reactive 的 changeListener 回调，将属性级 set 纳入
+   * 统一的订阅者通知调度。
    */
   get state(): S {
-    return this.state.getProxy();
+    return this.reactive.getProxy();
   }
   
   /**
@@ -54,7 +61,7 @@ export class StoreImpl<S extends object> implements Store<S> {
     
     // 立即触发一次
     if (options.immediate) {
-      callback(this.state.getProxy());
+      callback(this.reactive.getProxy());
     }
     
     // 返回取消订阅函数
@@ -67,7 +74,7 @@ export class StoreImpl<S extends object> implements Store<S> {
    * 重置状态到初始值
    */
   reset(): void {
-    this.state.batchUpdate(this.initialState);
+    this.reactive.batchUpdate(this.initialState);
     this.notifySubscribers();
   }
   
@@ -189,10 +196,10 @@ export class StoreImpl<S extends object> implements Store<S> {
    */
   private getPersistState(): Partial<S> {
     if (!this.persistConfig?.pick) {
-      return this.state.getRaw();
+      return this.reactive.getRaw();
     }
     
-    const raw = this.state.getRaw();
+    const raw = this.reactive.getRaw();
     const persisted: Partial<S> = {};
     
     this.persistConfig.pick.forEach(key => {
@@ -205,13 +212,35 @@ export class StoreImpl<S extends object> implements Store<S> {
   }
   
   /**
-   * 通知订阅者
+   * 通知订阅者（批量合并 + 错误保护）
+   * 
+   * - notifyScheduled 去重：同一轮更新只调度一次通知
+   * - 每个回调独立 try/catch：单个回调抛错不影响其他订阅者
    */
   private notifySubscribers(): void {
-    const state = this.state.getProxy();
-    this.subscribers.forEach(callback => {
-      callback(state);
-    });
+    if (this.notifyScheduled) return;
+    this.notifyScheduled = true;
+    
+    const run = () => {
+      this.notifyScheduled = false;
+      const state = this.reactive.getProxy();
+      this.subscribers.forEach(callback => {
+        // 错误保护：单个订阅者回调抛错不中断其他订阅者
+        try {
+          callback(state);
+        } catch (error) {
+          console.error('[OH-Arsenal] Subscriber error:', error);
+        }
+      });
+    };
+    
+    // 与 reactive 层保持一致的调度策略
+    const schedule =
+      typeof queueMicrotask === 'function'
+        ? queueMicrotask
+        : (fn: () => void) => setTimeout(fn, 0);
+    
+    schedule(run);
   }
   
   /**

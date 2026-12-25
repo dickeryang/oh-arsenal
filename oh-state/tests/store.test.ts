@@ -137,7 +137,7 @@ describe('Store', () => {
       (store.state as any).count = 1;
     });
     
-    it('should support unsubscribe', () => {
+    it('should support unsubscribe', (done) => {
       const store = defineStore('counter', {
         state: () => ({ count: 0 })
       });

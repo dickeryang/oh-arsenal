@@ -19,6 +19,13 @@ class ComponentSubscriptionManager {
   private componentIdCounter: number = 0;
   
   /**
+   * 生成新的组件 ID
+   */
+  nextComponentId(): string {
+    return `component_${++this.componentIdCounter}`;
+  }
+  
+  /**
    * 注册订阅
    */
   register(componentId: string, subscription: SubscriptionInfo): void {
@@ -97,10 +104,10 @@ export function Subscribe<TEvents extends Record<string, EventPayload>>(
     }
     
     // 生成组件 ID
-    const componentId = `component_${++subscriptionManager.componentIdCounter}`;
+    const componentId = subscriptionManager.nextComponentId();
     
     // 包装方法以绑定 this 上下文
-    const wrappedHandler: EventHandler<any> = function (...args: any[]) {
+    const wrappedHandler: EventHandler<any> = function (this: any, ...args: any[]) {
       return originalMethod.apply(this, args);
     };
     
@@ -117,8 +124,8 @@ export function Subscribe<TEvents extends Record<string, EventPayload>>(
     
     // 保存组件 ID 到方法上，以便生命周期钩子使用
     if (!descriptor.value) {
-      descriptor.value = function (...args: any[]) {
-        return wrappedHandler.apply(this, args);
+      descriptor.value = function (this: any, ...args: any[]) {
+        return wrappedHandler.apply(this, args as [any]);
       };
     }
     
