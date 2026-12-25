@@ -2,6 +2,8 @@
 
 > 5 分钟上手 OH-Arsenal
 
+![OH-Arsenal 五分钟上手路径](./img/getting-started-path.svg)
+
 ---
 
 ## 目录
@@ -13,6 +15,22 @@
 - [数据持久化](#数据持久化)
 - [完整示例](#完整示例)
 - [下一步](#下一步)
+
+---
+
+## 前置要求
+
+开始之前，请确认你的开发环境满足以下条件：
+
+| 要求 | 版本 | 检查命令 | 说明 |
+|------|------|---------|------|
+| Node.js | ≥ 18 | `node -v` | 构建工具链运行时 |
+| DevEco Studio | 5.0+ | — | OpenHarmony 官方 IDE |
+| OpenHarmony SDK | API 12+ | — | 目标平台 SDK（5.0 Release） |
+| ohpm | 最新 | `ohpm -v` | OpenHarmony 包管理器 |
+| TypeScript 基础 | — | — | 熟悉装饰器与泛型更佳 |
+
+> 💡 **提示**：如果尚未安装 DevEco Studio，请参考 [官方安装指南](https://developer.harmonyos.com/cn/develop/deveco-studio)。
 
 ---
 

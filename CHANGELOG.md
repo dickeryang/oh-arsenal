@@ -7,18 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Planned
-- Initial project structure
-- Basic README and documentation
-- License file
+### Added
+- VitePress documentation site with local search, dark mode and custom brand theme
+- Brand icon system (logo / favicon / PWA / social share / UI icons)
+- SVG architecture diagrams (layered architecture + 4 data flows)
+- GitHub Actions CI (lint + type-check + test on Node 18/20 matrix)
+
+### Changed
+- Documentation reorganized: public docs in `docs/`, internal materials kept local-only
+- Architecture diagrams switched from ASCII/Mermaid to hand-crafted SVG (stable rendering)
+
+### Fixed
+- Event bus data flow diagram: overlapping nodes (once/completion) redrawn with clear spacing
+- README: removed stale Star-history external chart reference
 
 ---
 
 ## Release History
 
-### v0.1.0 (Planned - Week 3)
+### v0.1.0 (2026-12-25)
 
-**MVP Release**
+**MVP Release** ✅
 
 #### Added
 - Project initialization
@@ -37,7 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-### v0.2.0 (Planned - Week 6)
+### v0.2.0 (2026-12-25)
+
+✅ Released alongside v0.1.0 (four modules shipped together in MVP cycle)
 
 #### Added
 - oh-bridge MVP (EventBus, Channel, Subscribe)
@@ -55,62 +66,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-### v0.5.0 (Planned - Week 12)
+### v0.3.0 (2026-12-25)
+
+✅ Released alongside v0.1.0 (oh-persist shipped in MVP cycle)
 
 #### Added
 - oh-persist MVP (Persistor, Serializer, Strategy)
-- C++ NAPI performance optimization
 - Complete API reference
 - Development guide
-- 3+ practical samples
 
 #### Changed
-- Performance optimizations (state update <1ms)
 - Documentation improvements
 
 #### Fixed
-- Memory leak in proxy handler
-- Circular dependency detection
+- Circular dependency detection (InjectError passthrough preserves original error code)
 
 #### Metrics
 - Unit test coverage: 80%+
-- Sample: 3+ (Counter, Todo List, E-commerce)
 - Lines of code: 5000+
-- Performance: state update <1ms
 
 ---
 
-### v1.0.0 (Planned - Week 16)
+### v1.0.0 (Planned)
 
-**Stable Release**
+**Stable Release** 🔜
 
-#### Added
-- Complete documentation (API, Guide, Best Practices)
+#### Planned
+- Complete documentation site (VitePress, in progress)
 - Migration guide
 - Performance benchmark suite
 - XTS compatibility test
 - Production-ready features
+- C++ NAPI performance optimization (key paths)
 
-#### Changed
-- API stabilization
-- Documentation finalization
-
-#### Metrics
-- Unit test coverage: 80%+
-- Sample: 3+
+#### Metrics (targets)
+- Unit test coverage: 90%+
+- Sample: 3+ (Counter, Todo List, E-commerce) — shipped early
 - Lines of code: 6000+
-- Performance: all targets met
+- Performance: state update <1ms (verified in pure ArkTS layer)
 - XTS: passed
 
 ---
 
 ## Version Link Legend
 
-- [Unreleased]: https://atomgit.com/dickeryang/oh-arsenal/compare/v0.1.0...HEAD
-- v0.1.0: https://atomgit.com/dickeryang/oh-arsenal/releases/tag/v0.1.0
-- v0.2.0: https://atomgit.com/dickeryang/oh-arsenal/releases/tag/v0.2.0
-- v0.5.0: https://atomgit.com/dickeryang/oh-arsenal/releases/tag/v0.5.0
-- v1.0.0: https://atomgit.com/dickeryang/oh-arsenal/releases/tag/v1.0.0
+- [Unreleased]: https://atomgit.com/dickeryang/oh-arsenal/compare/v0.3.0...HEAD
+- v0.1.0 / v0.2.0 / v0.3.0: shipped together on 2026-12-25 (MVP cycle, four modules)
+- v1.0.0: planned (see ROADMAP.md)
 
 ---
 

@@ -16,6 +16,14 @@
 
 ---
 
+## 场景选型决策树
+
+不确定该用哪个模块？沿下面的决策树找到你的场景对应的推荐组合：
+
+![场景选型决策树](./img/best-practices-decision-tree.svg)
+
+---
+
 ## 状态管理最佳实践
 
 ### 1. 合理划分 Store
@@ -945,6 +953,8 @@ describe('Performance', () => {
 ---
 
 ## 常见陷阱与避免方法
+
+![五大常见陷阱对照](./img/best-practices-pitfalls.svg)
 
 ### 陷阱 1：忘记取消订阅
 

@@ -2,6 +2,23 @@
 
 > 使用 OH-Arsenal 全部四个模块构建的电商首页应用
 
+**难度**: ⭐⭐⭐ 实战 | **预计时间**: 40 分钟 | **涉及模块**: `oh-inject` `oh-state` `oh-bridge` `oh-persist`（全部）
+
+> 📚 示例系列：[计数器](/samples/counter) → [待办清单](/samples/todo-list) → [电商首页](/samples/e-commerce)（本篇）
+
+**本示例新增知识点**：Container 依赖注入解耦仓储层、三 Channel 模块隔离通信、Store 间协作（下单后清空购物车）
+
+---
+
+## 效果预览
+
+| 交互 | 响应 |
+|------|------|
+| 点商品「加入购物车」 | 角标计数 +1，`cart:updated` 事件广播 |
+| 切换商品列表 | 数据由 `productRepo`（DI 注入）加载，loading 态展示 |
+| 点「结算」 | `orderRepo` 创建订单 → 购物车自动清空 → `order:created` 广播 |
+| 重启应用 | 购物车内容自动恢复（lazy 持久化） |
+
 ---
 
 ## 功能特性

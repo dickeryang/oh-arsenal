@@ -86,6 +86,11 @@
 
 ## 贡献者指南
 
+> ⚡ **想立即开始？** 最快的贡献路径：
+> 1. 挑一个 [good first issue](https://atomgit.com/dickeryang/oh-arsenal/issues)（标签 `help wanted`）
+> 2. 或修复文档错别字 / 补充示例注释（10 分钟即可完成首个 PR）
+> 3. 完整流程见下方 [贡献流程](#贡献流程)
+
 ### 贡献类型
 
 | 类型 | 说明 | 难度 |

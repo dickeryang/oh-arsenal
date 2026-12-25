@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 640" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="tp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#43a047"/>
+    </marker>
+  </defs>
+
+  <!-- 标题 -->
+  <text x="460" y="36" text-anchor="middle" font-size="18" font-weight="bold" fill="#1a1a2e">五大常见陷阱：错误写法 vs 正确写法</text>
+  <text x="460" y="58" text-anchor="middle" font-size="12" fill="#718096">左列为典型错误（红），右列为推荐做法（绿），箭头表示修复方向</text>
+
+  <!-- 表头 -->
+  <rect x="40" y="80" width="380" height="36" rx="8" fill="#ffebee" stroke="#e53935" stroke-width="1.5"/>
+  <text x="230" y="103" text-anchor="middle" font-size="13" font-weight="bold" fill="#c62828">❌ 错误写法（避免）</text>
+  <rect x="500" y="80" width="380" height="36" rx="8" fill="#e8f5e9" stroke="#43a047" stroke-width="1.5"/>
+  <text x="690" y="103" text-anchor="middle" font-size="13" font-weight="bold" fill="#1b5e20">✅ 正确写法（推荐）</text>
+
+  <!-- ═══ 陷阱 1：忘记取消订阅 ═══ -->
+  <rect x="40" y="132" width="840" height="88" rx="10" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+  <rect x="52" y="144" width="26" height="26" rx="13" fill="#e53935"/>
+  <text x="65" y="162" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">1</text>
+  <text x="90" y="162" font-size="13" font-weight="bold" fill="#424242">忘记取消订阅</text>
+  <text x="230" y="162" font-size="11" fill="#9e9e9e">→ 内存泄漏</text>
+
+  <rect x="52" y="176" width="368" height="34" rx="6" fill="#ffebee"/>
+  <text x="64" y="190" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">aboutToAppear() { channel.subscribe(...)</text>
+  <text x="64" y="204" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">  // 未保存 unsubscribe }</text>
+
+  <line x1="424" y1="193" x2="496" y2="193" stroke="#43a047" stroke-width="2" marker-end="url(#tp-arrow)"/>
+
+  <rect x="500" y="176" width="368" height="34" rx="6" fill="#e8f5e9"/>
+  <text x="512" y="190" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">this.unsubscribe = channel.subscribe(...)</text>
+  <text x="512" y="204" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">aboutToDisappear() { this.unsubscribe() }</text>
+
+  <!-- ═══ 陷阱 2：循环依赖 ═══ -->
+  <rect x="40" y="236" width="840" height="88" rx="10" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+  <rect x="52" y="248" width="26" height="26" rx="13" fill="#e53935"/>
+  <text x="65" y="266" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">2</text>
+  <text x="90" y="266" font-size="13" font-weight="bold" fill="#424242">循环依赖</text>
+  <text x="230" y="266" font-size="11" fill="#9e9e9e">→ 解析死锁</text>
+
+  <rect x="52" y="280" width="368" height="34" rx="6" fill="#ffebee"/>
+  <text x="64" y="294" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">register('a', () =&gt; resolve('b'))</text>
+  <text x="64" y="308" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">register('b', () =&gt; resolve('a'))  // 互相等待</text>
+
+  <line x1="424" y1="297" x2="496" y2="297" stroke="#43a047" stroke-width="2" marker-end="url(#tp-arrow)"/>
+
+  <rect x="500" y="280" width="368" height="34" rx="6" fill="#e8f5e9"/>
+  <text x="512" y="294" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">// 提取共同依赖 C，或延迟解析：</text>
+  <text x="512" y="308" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">get b() { return this._b ??= resolve('b') }</text>
+
+  <!-- ═══ 陷阱 3：深层嵌套状态 ═══ -->
+  <rect x="40" y="340" width="840" height="88" rx="10" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+  <rect x="52" y="352" width="26" height="26" rx="13" fill="#e53935"/>
+  <text x="65" y="370" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">3</text>
+  <text x="90" y="370" font-size="13" font-weight="bold" fill="#424242">深层嵌套状态</text>
+  <text x="230" y="370" font-size="11" fill="#9e9e9e">→ 追踪困难 · 性能差</text>
+
+  <rect x="52" y="384" width="368" height="34" rx="6" fill="#ffebee"/>
+  <text x="64" y="398" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">state: () =&gt; ({ profile: {</text>
+  <text x="64" y="412" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">  personal: { name: '' } } })</text>
+
+  <line x1="424" y1="401" x2="496" y2="401" stroke="#43a047" stroke-width="2" marker-end="url(#tp-arrow)"/>
+
+  <rect x="500" y="384" width="368" height="34" rx="6" fill="#e8f5e9"/>
+  <text x="512" y="398" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">// 扁平化：一层即可追踪</text>
+  <text x="512" y="412" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">state: () =&gt; ({ name: '', email: '' })</text>
+
+  <!-- ═══ 陷阱 4：不使用版本迁移 ═══ -->
+  <rect x="40" y="444" width="840" height="88" rx="10" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+  <rect x="52" y="456" width="26" height="26" rx="13" fill="#e53935"/>
+  <text x="65" y="474" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">4</text>
+  <text x="90" y="474" font-size="13" font-weight="bold" fill="#424242">不使用版本迁移</text>
+  <text x="230" y="474" font-size="11" fill="#9e9e9e">→ 旧数据不兼容崩溃</text>
+
+  <rect x="52" y="488" width="368" height="34" rx="6" fill="#ffebee"/>
+  <text x="64" y="502" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">createPersistor({ key: 'user_store' })</text>
+  <text x="64" y="516" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">// 结构变更后旧数据直接读取失败</text>
+
+  <line x1="424" y1="505" x2="496" y2="505" stroke="#43a047" stroke-width="2" marker-end="url(#tp-arrow)"/>
+
+  <rect x="500" y="488" width="368" height="34" rx="6" fill="#e8f5e9"/>
+  <text x="512" y="502" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">createPersistor({ version: 2,</text>
+  <text x="512" y="516" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">  migrate: (s, v) =&gt; { /* v1→v2 补字段 */ } })</text>
+
+  <!-- ═══ 陷阱 5：敏感数据明文存储 ═══ -->
+  <rect x="40" y="548" width="840" height="88" rx="10" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+  <rect x="52" y="560" width="26" height="26" rx="13" fill="#e53935"/>
+  <text x="65" y="578" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">5</text>
+  <text x="90" y="578" font-size="13" font-weight="bold" fill="#424242">敏感数据明文存储</text>
+  <text x="230" y="578" font-size="11" fill="#9e9e9e">→ token/密码泄露风险</text>
+
+  <rect x="52" y="592" width="368" height="34" rx="6" fill="#ffebee"/>
+  <text x="64" y="606" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">persist(token)  // 明文写入 preferences</text>
+  <text x="64" y="620" font-size="11" fill="#b71c1c" font-family="'SF Mono','Fira Code',monospace">// 任何读取存储的途径均可拿到 token</text>
+
+  <line x1="424" y1="609" x2="496" y2="609" stroke="#43a047" stroke-width="2" marker-end="url(#tp-arrow)"/>
+
+  <rect x="500" y="592" width="368" height="34" rx="6" fill="#e8f5e9"/>
+  <text x="512" y="606" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">createPersistor({ encrypt: true,</text>
+  <text x="512" y="620" font-size="11" fill="#1b5e20" font-family="'SF Mono','Fira Code',monospace">  encryptionKey: '...' })  // 或仅 pick 非敏感字段</text>
+</svg>

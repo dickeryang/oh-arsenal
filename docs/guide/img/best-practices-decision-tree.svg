@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="bp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#78909c"/>
+    </marker>
+  </defs>
+
+  <!-- 标题 -->
+  <text x="440" y="34" text-anchor="middle" font-size="18" font-weight="bold" fill="#1a1a2e">场景选型决策树：该用哪个模块？</text>
+  <text x="440" y="56" text-anchor="middle" font-size="12" fill="#718096">从你的实际需求出发，沿箭头找到推荐方案</text>
+
+  <!-- 根节点：你的需求是？ -->
+  <rect x="330" y="80" width="220" height="52" rx="26" fill="#1a1a2e"/>
+  <text x="440" y="111" text-anchor="middle" font-size="14" font-weight="bold" fill="#fff">你的需求是？</text>
+
+  <!-- 三条主分支线 -->
+  <line x1="380" y1="132" x2="160" y2="180" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <line x1="440" y1="132" x2="440" y2="180" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <line x1="500" y1="132" x2="720" y2="180" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+
+  <!-- 分支 A：状态管理（左） -->
+  <rect x="40" y="182" width="240" height="46" rx="10" fill="#e3f2fd" stroke="#1976d2" stroke-width="1.5"/>
+  <text x="160" y="203" text-anchor="middle" font-size="13" font-weight="bold" fill="#0d47a1">跨组件共享 / 修改数据</text>
+  <text x="160" y="220" text-anchor="middle" font-size="11" fill="#546e7a">状态在多个页面或深层组件间流转</text>
+
+  <!-- A 的子判断：需要持久化？ -->
+  <line x1="160" y1="228" x2="160" y2="256" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <polygon points="160,258 250,292 160,326 70,292" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="160" y="288" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">重启后需要</text>
+  <text x="160" y="304" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">恢复吗？</text>
+
+  <!-- A-否：纯 oh-state -->
+  <line x1="70" y1="292" x2="46" y2="292" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="46" y1="292" x2="46" y2="352" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <text x="52" y="316" font-size="11" fill="#78909c">否</text>
+  <rect x="40" y="354" width="180" height="64" rx="10" fill="#e8f5e9" stroke="#43a047" stroke-width="2"/>
+  <text x="130" y="380" text-anchor="middle" font-size="13" font-weight="bold" fill="#1b5e20">✅ oh-state</text>
+  <text x="130" y="400" text-anchor="middle" font-size="11" fill="#37474f">defineStore + @UseStore</text>
+
+  <!-- A-是：oh-state + oh-persist -->
+  <line x1="250" y1="292" x2="274" y2="292" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="274" y1="292" x2="274" y2="352" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <text x="258" y="316" font-size="11" fill="#ef6c00">是</text>
+  <rect x="240" y="354" width="190" height="64" rx="10" fill="#e8f5e9" stroke="#43a047" stroke-width="2"/>
+  <text x="335" y="376" text-anchor="middle" font-size="13" font-weight="bold" fill="#1b5e20">✅ oh-state + oh-persist</text>
+  <text x="335" y="394" text-anchor="middle" font-size="11" fill="#37474f">persist: { strategy: 'lazy' }</text>
+  <text x="335" y="410" text-anchor="middle" font-size="10" fill="#78909c">延迟合并 · 版本迁移 · 字段过滤</text>
+
+  <!-- 分支 B：模块解耦（中） -->
+  <rect x="330" y="182" width="220" height="46" rx="10" fill="#ede7f6" stroke="#7C4DFF" stroke-width="1.5"/>
+  <text x="440" y="203" text-anchor="middle" font-size="13" font-weight="bold" fill="#4527a0">依赖复杂 / 需要可测试</text>
+  <text x="440" y="220" text-anchor="middle" font-size="11" fill="#546e7a">单例满天飞，mock 困难</text>
+
+  <!-- B 子判断：跨模块通信？ -->
+  <line x1="440" y1="228" x2="440" y2="256" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <polygon points="440,258 530,292 440,326 350,292" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="440" y="288" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">需要模块间</text>
+  <text x="440" y="304" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">通信吗？</text>
+
+  <!-- B-否：纯 oh-inject -->
+  <line x1="350" y1="292" x2="326" y2="292" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="326" y1="292" x2="326" y2="440" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="326" y1="440" x2="430" y2="440" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <text x="330" y="316" font-size="11" fill="#78909c">否</text>
+  <rect x="432" y="410" width="180" height="62" rx="10" fill="#e8f5e9" stroke="#43a047" stroke-width="2"/>
+  <text x="522" y="434" text-anchor="middle" font-size="13" font-weight="bold" fill="#1b5e20">✅ oh-inject</text>
+  <text x="522" y="452" text-anchor="middle" font-size="11" fill="#37474f">Container + @Provide</text>
+  <text x="522" y="466" text-anchor="middle" font-size="10" fill="#78909c">singleton / transient 作用域</text>
+
+  <!-- B-是：oh-inject + oh-bridge -->
+  <line x1="530" y1="292" x2="554" y2="292" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="554" y1="292" x2="554" y2="440" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="554" y1="440" x2="628" y2="440" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <text x="540" y="316" font-size="11" fill="#ef6c00">是</text>
+  <rect x="630" y="410" width="210" height="62" rx="10" fill="#e8f5e9" stroke="#43a047" stroke-width="2"/>
+  <text x="735" y="432" text-anchor="middle" font-size="13" font-weight="bold" fill="#1b5e20">✅ oh-inject + oh-bridge</text>
+  <text x="735" y="450" text-anchor="middle" font-size="11" fill="#37474f">DI 解耦 + Channel 事件通信</text>
+  <text x="735" y="466" text-anchor="middle" font-size="10" fill="#78909c">@Subscribe 自动生命周期</text>
+
+  <!-- 分支 C：数据落盘（右） -->
+  <rect x="620" y="182" width="220" height="46" rx="10" fill="#fce4ec" stroke="#e91e63" stroke-width="1.5"/>
+  <text x="730" y="203" text-anchor="middle" font-size="13" font-weight="bold" fill="#880e4f">数据需要落盘保存</text>
+  <text x="730" y="220" text-anchor="middle" font-size="11" fill="#546e7a">配置 / 缓存 / 用户数据持久化</text>
+
+  <!-- C 子判断：数据量大？ -->
+  <line x1="730" y1="228" x2="730" y2="256" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <polygon points="730,258 820,292 730,326 640,292" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="730" y="288" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">结构化查询</text>
+  <text x="730" y="304" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">需求？</text>
+
+  <!-- C-否：preferences -->
+  <line x1="640" y1="292" x2="616" y2="292" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="616" y1="292" x2="616" y2="352" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <text x="620" y="316" font-size="11" fill="#78909c">否</text>
+  <rect x="540" y="354" width="160" height="64" rx="10" fill="#e1f5fe" stroke="#0288d1" stroke-width="1.5"/>
+  <text x="620" y="376" text-anchor="middle" font-size="12" font-weight="bold" fill="#01579b">preferences 适配器</text>
+  <text x="620" y="394" text-anchor="middle" font-size="10" fill="#546e7a">轻量键值 · 简单配置</text>
+  <text x="620" y="410" text-anchor="middle" font-size="10" fill="#78909c">adapter: 'preferences'</text>
+
+  <!-- C-是：relationalStore -->
+  <line x1="820" y1="292" x2="844" y2="292" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="844" y1="292" x2="844" y2="352" stroke="#78909c" stroke-width="1.5" marker-end="url(#bp-arrow)"/>
+  <text x="826" y="316" font-size="11" fill="#ef6c00">是</text>
+  <rect x="760" y="354" width="100" height="64" rx="10" fill="#e1f5fe" stroke="#0288d1" stroke-width="1.5"/>
+  <text x="810" y="374" text-anchor="middle" font-size="12" font-weight="bold" fill="#01579b">relational</text>
+  <text x="810" y="390" text-anchor="middle" font-size="12" font-weight="bold" fill="#01579b">Store 适配器</text>
+  <text x="810" y="408" text-anchor="middle" font-size="10" fill="#78909c">结构化 · SQL</text>
+
+  <!-- 底部组合提示 -->
+  <rect x="140" y="496" width="600" height="44" rx="10" fill="#f7fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="440" y="514" text-anchor="middle" font-size="12" font-weight="bold" fill="#2d3748">💡 完整应用推荐组合：oh-inject（解耦）+ oh-state（状态）+ oh-bridge（通信）+ oh-persist（落盘）</text>
+  <text x="440" y="532" text-anchor="middle" font-size="11" fill="#718096">参考「电商首页示例」—— 四模块协作的完整实战</text>
+</svg>

@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="gs-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#546e7a"/>
+    </marker>
+    <linearGradient id="gs-step1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e3f2fd"/>
+      <stop offset="100%" stop-color="#bbdefb"/>
+    </linearGradient>
+    <linearGradient id="gs-step2" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ede7f6"/>
+      <stop offset="100%" stop-color="#d1c4e9"/>
+    </linearGradient>
+    <linearGradient id="gs-step3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e8f5e9"/>
+      <stop offset="100%" stop-color="#c8e6c9"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 标题 -->
+  <text x="440" y="36" text-anchor="middle" font-size="18" font-weight="bold" fill="#1a1a2e">OH-Arsenal 五分钟上手路径</text>
+  <text x="440" y="58" text-anchor="middle" font-size="12" fill="#718096">从环境准备到运行第一个示例</text>
+
+  <!-- 步骤 1：环境准备 -->
+  <rect x="30" y="90" width="150" height="130" rx="12" fill="url(#gs-step1)" stroke="#1976d2" stroke-width="1.5"/>
+  <circle cx="60" cy="118" r="14" fill="#1976d2"/>
+  <text x="60" y="123" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">1</text>
+  <text x="105" y="123" font-size="14" font-weight="bold" fill="#0d47a1">环境准备</text>
+  <line x1="45" y1="138" x2="165" y2="138" stroke="#1976d2" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="45" y="158" font-size="11" fill="#37474f">· Node.js ≥ 18</text>
+  <text x="45" y="176" font-size="11" fill="#37474f">· DevEco Studio 5.0+</text>
+  <text x="45" y="194" font-size="11" fill="#37474f">· OpenHarmony SDK</text>
+  <text x="45" y="210" font-size="10" fill="#78909c">API 12+</text>
+
+  <!-- 箭头 1→2 -->
+  <line x1="180" y1="155" x2="210" y2="155" stroke="#546e7a" stroke-width="2" marker-end="url(#gs-arrow)"/>
+
+  <!-- 步骤 2：安装引入 -->
+  <rect x="212" y="90" width="150" height="130" rx="12" fill="url(#gs-step2)" stroke="#7C4DFF" stroke-width="1.5"/>
+  <circle cx="242" cy="118" r="14" fill="#7C4DFF"/>
+  <text x="242" y="123" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">2</text>
+  <text x="287" y="123" font-size="14" font-weight="bold" fill="#4527a0">安装引入</text>
+  <line x1="227" y1="138" x2="347" y2="138" stroke="#7C4DFF" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="227" y="158" font-size="11" fill="#37474f">· 克隆源仓库</text>
+  <text x="227" y="176" font-size="11" fill="#37474f">· 复制模块到 src/lib</text>
+  <text x="227" y="194" font-size="11" fill="#37474f">· import 所需模块</text>
+  <text x="227" y="210" font-size="10" fill="#78909c">按需引入，渐进采用</text>
+
+  <!-- 箭头 2→3 -->
+  <line x1="362" y1="155" x2="392" y2="155" stroke="#546e7a" stroke-width="2" marker-end="url(#gs-arrow)"/>
+
+  <!-- 步骤 3：定义 Store -->
+  <rect x="394" y="90" width="150" height="130" rx="12" fill="url(#gs-step1)" stroke="#1976d2" stroke-width="1.5"/>
+  <circle cx="424" cy="118" r="14" fill="#1976d2"/>
+  <text x="424" y="123" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">3</text>
+  <text x="469" y="123" font-size="14" font-weight="bold" fill="#0d47a1">定义 Store</text>
+  <line x1="409" y1="138" x2="529" y2="138" stroke="#1976d2" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="409" y="158" font-size="11" fill="#37474f">· state 初始状态</text>
+  <text x="409" y="176" font-size="11" fill="#37474f">· actions 修改方法</text>
+  <text x="409" y="194" font-size="11" fill="#37474f">· getters 派生状态</text>
+  <text x="409" y="210" font-size="10" fill="#78909c">defineStore(name, def)</text>
+
+  <!-- 箭头 3→4 -->
+  <line x1="544" y1="155" x2="574" y2="155" stroke="#546e7a" stroke-width="2" marker-end="url(#gs-arrow)"/>
+
+  <!-- 步骤 4：组件使用 -->
+  <rect x="576" y="90" width="150" height="130" rx="12" fill="url(#gs-step2)" stroke="#7C4DFF" stroke-width="1.5"/>
+  <circle cx="606" cy="118" r="14" fill="#7C4DFF"/>
+  <text x="606" y="123" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">4</text>
+  <text x="651" y="123" font-size="14" font-weight="bold" fill="#4527a0">组件使用</text>
+  <line x1="591" y1="138" x2="711" y2="138" stroke="#7C4DFF" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="591" y="158" font-size="11" fill="#37474f">· @UseStore 注入</text>
+  <text x="591" y="176" font-size="11" fill="#37474f">· 读取 state 渲染</text>
+  <text x="591" y="194" font-size="11" fill="#37474f">· callAction 交互</text>
+  <text x="591" y="210" font-size="10" fill="#78909c">响应式自动更新 UI</text>
+
+  <!-- 箭头 4→5 -->
+  <line x1="726" y1="155" x2="756" y2="155" stroke="#546e7a" stroke-width="2" marker-end="url(#gs-arrow)"/>
+
+  <!-- 步骤 5：运行验证 -->
+  <rect x="758" y="90" width="100" height="130" rx="12" fill="url(#gs-step3)" stroke="#43a047" stroke-width="1.5"/>
+  <circle cx="788" cy="118" r="14" fill="#43a047"/>
+  <text x="788" y="123" text-anchor="middle" font-size="13" font-weight="bold" fill="#fff">5</text>
+  <text x="823" y="123" font-size="13" font-weight="bold" fill="#1b5e20">运行</text>
+  <line x1="773" y1="138" x2="843" y2="138" stroke="#43a047" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="773" y="158" font-size="11" fill="#37474f">· 编译</text>
+  <text x="773" y="176" font-size="11" fill="#37474f">· 安装到设备</text>
+  <text x="773" y="194" font-size="11" fill="#37474f">· 验证响应</text>
+  <text x="773" y="210" font-size="10" fill="#78909c">计数器示例</text>
+
+  <!-- 进阶能力分支（下方） -->
+  <line x1="469" y1="220" x2="469" y2="255" stroke="#546e7a" stroke-width="2" stroke-dasharray="5 3"/>
+  <text x="482" y="245" font-size="11" fill="#789096">进阶能力（按需展开）</text>
+
+  <rect x="150" y="262" width="180" height="72" rx="10" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="240" y="286" text-anchor="middle" font-size="13" font-weight="bold" fill="#f57f17">🔧 依赖注入</text>
+  <text x="240" y="306" text-anchor="middle" font-size="11" fill="#5d4037">Container + @Provide/@Inject</text>
+  <text x="240" y="322" text-anchor="middle" font-size="10" fill="#8d6e63">模块解耦 · 可测试</text>
+
+  <rect x="350" y="262" width="180" height="72" rx="10" fill="#e1f5fe" stroke="#0288d1" stroke-width="1.5"/>
+  <text x="440" y="286" text-anchor="middle" font-size="13" font-weight="bold" fill="#01579b">📡 事件总线</text>
+  <text x="440" y="306" text-anchor="middle" font-size="11" fill="#37474f">createEventBus + Channel</text>
+  <text x="440" y="322" text-anchor="middle" font-size="10" fill="#546e7a">跨模块通信 · 生命周期</text>
+
+  <rect x="550" y="262" width="180" height="72" rx="10" fill="#fce4ec" stroke="#e91e63" stroke-width="1.5"/>
+  <text x="640" y="286" text-anchor="middle" font-size="13" font-weight="bold" fill="#880e4f">💾 状态持久化</text>
+  <text x="640" y="306" text-anchor="middle" font-size="11" fill="#37474f">createPersistor + 策略</text>
+  <text x="640" y="322" text-anchor="middle" font-size="10" fill="#546e7a">重启恢复 · 版本迁移</text>
+
+  <!-- 分支连接线 -->
+  <line x1="240" y1="255" x2="240" y2="262" stroke="#f9a825" stroke-width="1.5"/>
+  <line x1="440" y1="255" x2="440" y2="262" stroke="#0288d1" stroke-width="1.5"/>
+  <line x1="640" y1="255" x2="640" y2="262" stroke="#e91e63" stroke-width="1.5"/>
+  <line x1="240" y1="255" x2="640" y2="255" stroke="#546e7a" stroke-width="1.5" stroke-opacity="0.4"/>
+
+  <!-- 底部提示 -->
+  <rect x="150" y="360" width="580" height="40" rx="8" fill="#f7fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="440" y="385" text-anchor="middle" font-size="12" fill="#4a5568">💡 每个模块都可独立引入 — 先跑通计数器，再按需扩展进阶能力</text>
+</svg>
