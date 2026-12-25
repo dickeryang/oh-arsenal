@@ -128,6 +128,7 @@ export class ReactiveState<T extends object> {
    * 创建 Proxy
    */
   private createProxy(): T {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this;
     
     return new Proxy(this.target, {
@@ -246,11 +247,10 @@ export function createReactiveState<T extends object>(initialState: T): T {
 }
 
 /**
- * 开始追踪依赖
+ * 开始追踪依赖（全局便捷入口，实际追踪由 ReactiveState 实例管理）
  */
-export function startTracking(effect: () => void): void {
-  // 这里需要全局 tracker 实例，简化起见先留空
-  // 实际实现中应该使用全局单例或上下文传递
+export function startTracking(_effect: () => void): void {
+  // 全局 tracker 实例需要上下文传递，当前版本由 ReactiveState.startTracking 承载
 }
 
 /**

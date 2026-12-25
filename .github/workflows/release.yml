@@ -10,40 +10,38 @@ jobs:
     runs-on: ubuntu-latest
     
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
     
     - name: Setup Node.js
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v4
       with:
-        node-version: '18.x'
+        node-version: '20.x'
         cache: 'npm'
     
     - name: Install dependencies
       run: npm ci
     
+    - name: Run lint
+      run: npm run lint
+    
+    - name: Run type check
+      run: npm run type-check
+    
     - name: Run tests
-      run: npm run test
+      run: npm test
     
     - name: Build
       run: npm run build
     
+    - name: Package dist
+      run: zip -r oh-arsenal-${{ github.ref_name }}.zip dist/
+    
     - name: Create Release
-      id: create_release
-      uses: actions/create-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      uses: softprops/action-gh-release@v2
       with:
-        tag_name: ${{ github.ref }}
-        release_name: Release ${{ github.ref }}
+        files: oh-arsenal-${{ github.ref_name }}.zip
+        generate_release_notes: true
         draft: false
         prerelease: false
-    
-    - name: Upload Release Assets
-      uses: actions/upload-release-asset@v1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/
-        asset_name: oh-arsenal-${{ github.ref }}.zip
-        asset_content_type: application/zip

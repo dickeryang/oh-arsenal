@@ -1,4 +1,4 @@
-import type { Provider, Scope, ContainerStats, ResolveResult, InjectionConfig } from './types';
+import type { Provider, Scope, ContainerStats, InjectionConfig } from './types';
 import { InjectError, InjectErrorCode } from './types';
 
 /**

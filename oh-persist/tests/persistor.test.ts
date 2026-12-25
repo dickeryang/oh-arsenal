@@ -243,7 +243,7 @@ describe('Persistor', () => {
         key: 'error_migrate_store',
         version: 2,
         strategy: 'immediate',
-        migrate: (state, fromVersion) => {
+        migrate: (_state, _fromVersion) => {
           throw new Error('Migration failed');
         },
       });

@@ -1,4 +1,4 @@
-import type { StoreDefinition, Store, PersistConfig, SubscribeOptions, UpdateOptions } from './types';
+import type { StoreDefinition, Store, PersistConfig, SubscribeOptions } from './types';
 import { StateError, StateErrorCode } from './types';
 import { ReactiveState } from './reactive';
 
@@ -28,14 +28,14 @@ export class StoreImpl<S extends object> implements Store<S> {
     // 注册 actions
     if (definition.actions) {
       Object.entries(definition.actions).forEach(([key, action]) => {
-        this.actions[key] = (action as Function).bind(this) as (...args: any[]) => any;
+        this.actions[key] = (action as (...args: any[]) => any).bind(this);
       });
     }
     
     // 注册 getters
     if (definition.getters) {
       Object.entries(definition.getters).forEach(([key, getter]) => {
-        this.getters[key] = (getter as Function).bind(this) as () => any;
+        this.getters[key] = (getter as () => any).bind(this);
       });
     }
     
@@ -91,9 +91,8 @@ export class StoreImpl<S extends object> implements Store<S> {
     }
     
     try {
-      const stateToPersist = this.getPersistState();
-      // 这里应该调用实际的持久化适配器
-      // 简化起见，先留空
+      // TODO: 接入真实持久化适配器时，使用 this.getPersistState() 获取待持久化状态并写入
+      // 当前为占位实现，仅输出日志
       console.log(`[OH-Arsenal] Persisting store: ${this.name}`);
     } catch (error) {
       throw new StateError(

@@ -1,6 +1,5 @@
 import { Channel } from './channel';
 import type { ChannelConfig, EventBusStats, EventPayload } from './types';
-import { BridgeError, BridgeErrorCode } from './types';
 
 /**
  * EventBus 实现
