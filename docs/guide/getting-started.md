@@ -552,16 +552,16 @@ struct CounterApp {
 ### 深入学习
 
 1. **API 文档**：查看完整的 API 参考
-   - [oh-inject API](./api/inject.md)
-   - [oh-state API](./api/state.md)
-   - [oh-bridge API](./api/bridge.md)
-   - [oh-persist API](./api/persist.md)
+   - [oh-inject API](../api/inject.md)
+   - [oh-state API](../api/state.md)
+   - [oh-bridge API](../api/bridge.md)
+   - [oh-persist API](../api/persist.md)
 
 2. **架构设计**：了解技术架构和设计决策
-   - [架构设计文档](./guide/architecture.md)
+   - [架构设计文档](./architecture.md)
 
 3. **最佳实践**：学习推荐的使用方式
-   - [最佳实践文档](./guide/best-practices.md)
+   - [最佳实践文档](./best-practices.md)
 
 4. **实战示例**：查看完整的应用示例
    - [计数器示例](../../samples/counter/)

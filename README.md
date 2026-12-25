@@ -161,11 +161,13 @@ userStore.token = 'abc123';  // 500ms 后自动写入
 
 ## 📚 文档
 
-- [项目白皮书](docs/PROJECT_WHITEPAPER.md) — 技术架构、设计决策、路线图
-- [开源支持申请材料](docs/OPEN_SOURCE_SUPPORT_APPLICATION.md) — 立项申请书
-- [API 参考](docs/API_REFERENCE.md) — 完整 API 文档（待编写）
-- [开发指南](docs/DEV_GUIDE.md) — 开发环境、贡献指南（待编写）
-- [最佳实践](docs/BEST_PRACTICES.md) — 架构模式、性能优化（待编写）
+- [快速开始](docs/guide/getting-started.md) — 5 分钟上手指南
+- [架构设计](docs/guide/architecture.md) — 技术架构与设计决策
+- [最佳实践](docs/guide/best-practices.md) — 推荐使用方式与设计模式
+- [API 参考](docs/api/inject.md) — [oh-inject](docs/api/inject.md) · [oh-state](docs/api/state.md) · [oh-bridge](docs/api/bridge.md) · [oh-persist](docs/api/persist.md)
+- [社区指南](docs/COMMUNITY_GUIDE.md) — 社区治理与贡献流程
+- [开发路线图](ROADMAP.md) — 版本规划与里程碑
+- [变更日志](CHANGELOG.md) — 版本更新记录
 
 ---
 
@@ -207,7 +209,7 @@ userStore.token = 'abc123';  // 500ms 后自动写入
 | v0.5.0 | 第 12 周 | 四模块完整 + 性能优化 | 计划中 |
 | v1.0.0 | 第 16 周 | 稳定版 + 完整文档 + 3 Sample | 计划中 |
 
-详见 [项目白皮书 - 开发路线图](docs/PROJECT_WHITEPAPER.md#6-开发路线图)
+详见 [开发路线图](ROADMAP.md)
 
 ---
 
