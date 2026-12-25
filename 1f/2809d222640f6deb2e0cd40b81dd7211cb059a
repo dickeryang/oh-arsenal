@@ -1,0 +1,18 @@
+docs/COMMUNITY_GUIDE.md
+  h_4459119a07b1c2 47,60-61
+docs/guide/img/community-decision-flow.svg
+  h_4459119a07b1c2 1-76
+docs/guide/img/community-governance.svg
+  h_4459119a07b1c2 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f2809d222640f6deb2e0cd40b81dd7211cb059a",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
