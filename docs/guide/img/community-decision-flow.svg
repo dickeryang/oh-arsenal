@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="df-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#546e7a"/>
+    </marker>
+  </defs>
+
+  <!-- 标题 -->
+  <text x="460" y="36" text-anchor="middle" font-size="18" font-weight="bold" fill="#1a1a2e">社区决策流程：按变更规模分级审批</text>
+  <text x="460" y="58" text-anchor="middle" font-size="12" fill="#718096">变更影响越大，审批层级越高 — 从单人批准到委员会投票</text>
+
+  <!-- 入口：收到变更请求 -->
+  <rect x="350" y="86" width="220" height="50" rx="25" fill="#1a1a2e"/>
+  <text x="460" y="116" text-anchor="middle" font-size="14" font-weight="bold" fill="#fff">收到变更请求（PR / RFC）</text>
+
+  <!-- 判断：变更规模？ -->
+  <line x1="460" y1="136" x2="460" y2="162" stroke="#78909c" stroke-width="1.5" marker-end="url(#df-arrow)"/>
+  <polygon points="460,164 560,208 460,252 360,208" fill="#fff8e1" stroke="#f9a825" stroke-width="1.5"/>
+  <text x="460" y="203" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">评估变更</text>
+  <text x="460" y="221" text-anchor="middle" font-size="12" font-weight="bold" fill="#f57f17">规模与影响？</text>
+
+  <!-- 四条分支线（从菱形四角/底部分出） -->
+  <line x1="360" y1="208" x2="130" y2="208" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="130" y1="208" x2="130" y2="290" stroke="#78909c" stroke-width="1.5" marker-end="url(#df-arrow)"/>
+  <line x1="420" y1="240" x2="330" y2="290" stroke="#78909c" stroke-width="1.5" marker-end="url(#df-arrow)"/>
+  <line x1="500" y1="240" x2="590" y2="290" stroke="#78909c" stroke-width="1.5" marker-end="url(#df-arrow)"/>
+  <line x1="560" y1="208" x2="790" y2="208" stroke="#78909c" stroke-width="1.5"/>
+  <line x1="790" y1="208" x2="790" y2="290" stroke="#78909c" stroke-width="1.5" marker-end="url(#df-arrow)"/>
+
+  <!-- 分支标签 -->
+  <text x="230" y="200" text-anchor="middle" font-size="11" fill="#78909c">小型</text>
+  <text x="385" y="262" text-anchor="middle" font-size="11" fill="#78909c">中型</text>
+  <text x="545" y="262" text-anchor="middle" font-size="11" fill="#78909c">大型</text>
+  <text x="680" y="200" text-anchor="middle" font-size="11" fill="#78909c">架构级</text>
+
+  <!-- ═══ 小型变更：1 个维护者批准（最简，绿色系） ═══ -->
+  <rect x="40" y="292" width="180" height="120" rx="12" fill="#e8f5e9" stroke="#43a047" stroke-width="1.5"/>
+  <rect x="54" y="306" width="52" height="22" rx="11" fill="#43a047"/>
+  <text x="80" y="321" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff">小型</text>
+  <text x="130" y="350" text-anchor="middle" font-size="12" font-weight="bold" fill="#1b5e20">PR 审查</text>
+  <text x="130" y="370" text-anchor="middle" font-size="11" fill="#37474f">+ 1 个维护者批准</text>
+  <text x="130" y="394" text-anchor="middle" font-size="10" fill="#78909c">错别字 / 小修复 / 文档</text>
+
+  <!-- ═══ 中型变更：2 个维护者批准（蓝色系） ═══ -->
+  <rect x="240" y="292" width="180" height="120" rx="12" fill="#e3f2fd" stroke="#1976d2" stroke-width="1.5"/>
+  <rect x="254" y="306" width="52" height="22" rx="11" fill="#1976d2"/>
+  <text x="280" y="321" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff">中型</text>
+  <text x="330" y="350" text-anchor="middle" font-size="12" font-weight="bold" fill="#0d47a1">PR 审查</text>
+  <text x="330" y="370" text-anchor="middle" font-size="11" fill="#37474f">+ 2 个维护者批准</text>
+  <text x="330" y="394" text-anchor="middle" font-size="10" fill="#78909c">新功能 / 重构 / API 调整</text>
+
+  <!-- ═══ 大型变更：RFC + 社区讨论 + 委员会批准（橙色系，流程最长） ═══ -->
+  <rect x="500" y="292" width="180" height="120" rx="12" fill="#fff3e0" stroke="#fb8c00" stroke-width="1.5"/>
+  <rect x="514" y="306" width="52" height="22" rx="11" fill="#fb8c00"/>
+  <text x="540" y="321" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff">大型</text>
+  <text x="590" y="348" text-anchor="middle" font-size="12" font-weight="bold" fill="#e65100">RFC 提案</text>
+  <text x="590" y="368" text-anchor="middle" font-size="11" fill="#37474f">+ 社区讨论</text>
+  <text x="590" y="386" text-anchor="middle" font-size="11" fill="#37474f">+ 委员会批准</text>
+  <text x="590" y="404" text-anchor="middle" font-size="10" fill="#78909c">模块拆分 / 重大特性</text>
+
+  <!-- ═══ 架构变更：技术委员会投票（紫色系，最高层级） ═══ -->
+  <rect x="700" y="292" width="180" height="120" rx="12" fill="#ede7f6" stroke="#7C4DFF" stroke-width="1.5"/>
+  <rect x="714" y="306" width="64" height="22" rx="11" fill="#7C4DFF"/>
+  <text x="746" y="321" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff">架构级</text>
+  <text x="790" y="350" text-anchor="middle" font-size="12" font-weight="bold" fill="#4527a0">技术委员会投票</text>
+  <text x="790" y="370" text-anchor="middle" font-size="11" fill="#37474f">最高决策层级</text>
+  <text x="790" y="394" text-anchor="middle" font-size="10" fill="#78909c">架构重构 / 协议变更</text>
+
+  <!-- 审批强度递进箭头（底部） -->
+  <line x1="130" y1="440" x2="790" y2="440" stroke="#b0bec5" stroke-width="2" marker-end="url(#df-arrow)"/>
+  <text x="460" y="462" text-anchor="middle" font-size="11" fill="#78909c">审批层级与参与人数递增 →</text>
+
+  <!-- 底部说明 -->
+  <rect x="180" y="478" width="560" height="34" rx="8" fill="#f7fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="460" y="499" text-anchor="middle" font-size="11" fill="#4a5568">所有决策过程公开透明，记录于 PR / RFC 讨论中，可追溯可审计</text>
+</svg>
