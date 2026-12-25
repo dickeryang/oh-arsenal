@@ -1,0 +1,14 @@
+docs/guide/img/dataflow-bridge.svg
+  h_4459119a07b1c2 1,54,57-75,78-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b27e2e1c5731bdb1460a29da5036ea982c179c84",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
