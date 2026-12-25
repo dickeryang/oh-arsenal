@@ -1,0 +1,36 @@
+.gitignore
+  h_4459119a07b1c2 1-43
+CHANGELOG.md
+  h_4459119a07b1c2 1-135
+CODE_OF_CONDUCT.md
+  h_4459119a07b1c2 1-81
+CONTRIBUTING.md
+  h_4459119a07b1c2 1-644
+INIT_COMPLETE.md
+  h_4459119a07b1c2 1-159
+LICENSE
+  h_4459119a07b1c2 1-201
+PROJECT_SUMMARY.md
+  h_4459119a07b1c2 1-285
+README.md
+  h_4459119a07b1c2 1-250
+docs/OPEN_SOURCE_SUPPORT_APPLICATION.md
+  h_4459119a07b1c2 1-312
+docs/PROJECT_INITIALIZATION.md
+  h_4459119a07b1c2 1-638
+docs/PROJECT_WHITEPAPER.md
+  h_4459119a07b1c2 1-983
+samples/counter/index.ets
+  h_4459119a07b1c2 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c645088aa2f29e8a40c8dda2628ead14c7969cc",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
