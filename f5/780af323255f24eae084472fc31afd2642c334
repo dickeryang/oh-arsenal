@@ -1,0 +1,34 @@
+CHANGELOG.md
+  h_4459119a07b1c2 10-22,28,30,49-51,69-71,82,90,92,94-95,100,102-104,106,113-115
+ROADMAP.md
+  h_4459119a07b1c2 322-347
+docs/COMMUNITY_GUIDE.md
+  h_4459119a07b1c2 89-93
+docs/guide/best-practices.md
+  h_4459119a07b1c2 19-26,957-958
+docs/guide/getting-started.md
+  h_4459119a07b1c2 5-6,21-36
+docs/guide/img/best-practices-decision-tree.svg
+  h_4459119a07b1c2 1-113
+docs/guide/img/best-practices-pitfalls.svg
+  h_4459119a07b1c2 1-102
+docs/guide/img/getting-started-path.svg
+  h_4459119a07b1c2 1-119
+samples/counter/README.md
+  h_4459119a07b1c2 5-18
+samples/e-commerce/README.md
+  h_4459119a07b1c2 5-21
+samples/todo-list/README.md
+  h_4459119a07b1c2 5-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5780af323255f24eae084472fc31afd2642c334",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
