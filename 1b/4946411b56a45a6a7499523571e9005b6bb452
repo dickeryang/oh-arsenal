@@ -1,0 +1,14 @@
+P2_EXECUTION_SUMMARY.md
+  h_4459119a07b1c2 1-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b4946411b56a45a6a7499523571e9005b6bb452",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
