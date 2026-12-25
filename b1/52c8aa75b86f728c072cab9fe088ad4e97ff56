@@ -1,0 +1,14 @@
+.gitignore
+  h_4459119a07b1c2 56-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b152c8aa75b86f728c072cab9fe088ad4e97ff56",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
