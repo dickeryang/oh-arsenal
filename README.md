@@ -220,10 +220,4 @@ userStore.token = 'abc123';  // 500ms 后自动写入
 
 ---
 
-## 🌟 Star 历史
-
-[![Star History Chart](https://api.star-history.com/svg?repos=oh-arsenal/oh-arsenal&type=Date)](https://star-history.com/#oh-arsenal/oh-arsenal&Date)
-
----
-
 **Made with ❤️ for OpenHarmony Community**
