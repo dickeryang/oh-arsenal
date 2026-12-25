@@ -1,0 +1,14 @@
+docs/DEVELOPMENT_PLAN.md
+  h_4459119a07b1c2 1-593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d87d93a3dbc8d70922c018a6b9c3968a864f1e85",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
