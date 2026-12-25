@@ -1,0 +1,14 @@
+P3_COMPLETE_SUMMARY.md
+  h_4459119a07b1c2 1-331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0bed484467ad9a6bc35270d00d1ed8dcf68647c7",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
