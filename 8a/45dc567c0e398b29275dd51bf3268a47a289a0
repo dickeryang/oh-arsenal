@@ -1,0 +1,26 @@
+oh-persist/src/adapter.ts
+  h_4459119a07b1c2 1-332
+oh-persist/src/index.ts
+  h_4459119a07b1c2 1-68
+oh-persist/src/persistor.ts
+  h_4459119a07b1c2 1-391
+oh-persist/src/serializer.ts
+  h_4459119a07b1c2 1-143
+oh-persist/src/types.ts
+  h_4459119a07b1c2 1-264
+oh-persist/tests/persistor.test.ts
+  h_4459119a07b1c2 1-412
+oh-persist/tests/serializer.test.ts
+  h_4459119a07b1c2 1-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8a45dc567c0e398b29275dd51bf3268a47a289a0",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
