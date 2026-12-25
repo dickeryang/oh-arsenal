@@ -1,0 +1,16 @@
+README.md
+  h_4459119a07b1c2 164-170,212
+docs/guide/getting-started.md
+  h_4459119a07b1c2 555-558,561,564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab42521d79458f45a20c3ddd3dca4d51be79a2dc",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
