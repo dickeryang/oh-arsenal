@@ -1,0 +1,26 @@
+docs/api/bridge.md
+  h_4459119a07b1c2 1-832
+docs/api/inject.md
+  h_4459119a07b1c2 1-706
+docs/api/persist.md
+  h_4459119a07b1c2 1-749
+docs/api/state.md
+  h_4459119a07b1c2 1-759
+docs/guide/architecture.md
+  h_4459119a07b1c2 1-749
+docs/guide/best-practices.md
+  h_4459119a07b1c2 1-1086
+docs/guide/getting-started.md
+  h_4459119a07b1c2 1-588
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f25a4eb654ff4d1f5b2727d9d6060511e0ed52b",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
