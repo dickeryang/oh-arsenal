@@ -1,0 +1,20 @@
+.gitignore
+  h_4459119a07b1c2 45-48
+samples/counter/README.md
+  h_4459119a07b1c2 1-229
+samples/e-commerce/README.md
+  h_4459119a07b1c2 1-548
+samples/todo-list/README.md
+  h_4459119a07b1c2 1-389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ccdf541de76d3a0899d7812a928c326a156854b",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
