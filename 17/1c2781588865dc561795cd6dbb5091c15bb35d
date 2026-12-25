@@ -1,0 +1,42 @@
+.atomgit/workflows/ci.yml
+  h_4459119a07b1c2 1-40
+jest.config.js
+  h_4459119a07b1c2 1-9
+oh-bridge/src/channel.ts
+  h_4459119a07b1c2 92,96-98
+oh-bridge/src/decorators.ts
+  h_4459119a07b1c2 21-27,107,110,127-128
+oh-bridge/tests/channel.test.ts
+  h_4459119a07b1c2 191
+oh-inject/src/container.ts
+  h_4459119a07b1c2 150-153
+oh-persist/src/persistor.ts
+  h_4459119a07b1c2 58,76-77,80,96,106-109,122,144,155-158,167-179
+oh-persist/tests/persistor.test.ts
+  h_4459119a07b1c2 2,201,324-326,340-341,354-356,370-371
+oh-state/src/reactive.ts
+  h_4459119a07b1c2 9-12,15,19,22-27,31,34,38,41,47-49,59-73,82,93,115-126,134,140,148,150,155,158,162,167,174-186
+oh-state/src/store.ts
+  h_4459119a07b1c2 10,12-13,18,23-26,31,38,48-50,53,64,77,199,202,215-218,221-243
+oh-state/tests/reactive.test.ts
+  h_4459119a07b1c2 29-30,33,36-39,41,45,191,194-195,202
+oh-state/tests/store.test.ts
+  h_4459119a07b1c2 140
+package-lock.json
+  h_4459119a07b1c2 1-3859
+package.json
+  h_4459119a07b1c2 1-17
+tsconfig.json
+  h_4459119a07b1c2 1-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "171c2781588865dc561795cd6dbb5091c15bb35d",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
