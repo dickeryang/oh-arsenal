@@ -1,0 +1,18 @@
+.github/workflows/ci.yml
+  h_4459119a07b1c2 5,7
+CONTRIBUTING.md
+  h_4459119a07b1c2 126-127
+docs/COMMUNITY_GUIDE.md
+  h_4459119a07b1c2 104-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "019eb14f6149c688a090455de793c799718bd335",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
