@@ -8,6 +8,8 @@
 
 - [Container](#container)
 - [懒加载（registerLazy + resolveAsync）](#懒加载registrlazy--resolveasync)
+- [条件注入（registerConditional）](#条件注入registerconditional)
+- [工厂模式增强（factoryArgs + cachePolicy + 组合）](#工厂模式增强factoryargs--cachepolicy--组合)
 - [Provider](#provider)
 - [Scope](#scope)
 - [装饰器](#装饰器)
@@ -386,6 +388,232 @@ container.resolve('async-only');
 - **预加载静默**：preload 失败不抛错（后续 resolveAsync 重试时抛真实错误）
 - ** profiler 集成**：注入 profiler 时 resolveAsync 自动计时（operation 格式 `resolveAsync:<key>`）
 - **onError 集成**：异步工厂错误经 onError 上报（预期 InjectError 不上报）
+
+---
+
+## 条件注入（registerConditional）
+
+### 概述
+
+同一 key 可注册多个条件 Provider，resolve 时按 priority 顺序评估 `when` 谓词，首个返回 true 的被选用；无匹配时回退到默认 Provider（register 注册）。`when` 谓词接收容器引用，支持环境感知选择（按 env/tenant/platform 切换实现）。
+
+不配置条件 Provider 时行为与 v0.2.x 完全一致（零开销）。
+
+### registerConditional()
+
+注册条件 Provider。
+
+```typescript
+registerConditional<T>(
+  key: string,
+  when: (container: InjectContainerRef) => boolean,
+  factory: (...args: any[]) => T,
+  scope?: Scope,
+  dependencies?: string[],
+  priority?: number,
+  name?: string,
+  factoryArgs?: Record<string, any>,
+  cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache'
+): void
+```
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `key` | `string` | 必填 | Provider 唯一标识符 |
+| `when` | `(container) => boolean` | 必填 | 条件谓词（接收容器引用；抛错视为不匹配跳过） |
+| `factory` | `(...args) => T` | 必填 | 工厂函数 |
+| `scope` | `Scope` | `'transient'` | 作用域 |
+| `dependencies` | `string[]` | `[]` | 依赖的其他 Provider |
+| `priority` | `number` | `0` | 优先级（数值越小越先评估；同优先级保持注册顺序） |
+| `name` | `string` | `'conditional-N'` | 名称（诊断用） |
+| `factoryArgs` | `Record<string, any>` | — | 工厂参数（工厂模式增强） |
+| `cachePolicy` | `'cache' \| 'no-cache' \| 'lazy-cache'` | — | 缓存策略（工厂模式增强） |
+
+**示例**：
+
+```typescript
+// 按环境选择存储实现
+container.register('env', () => 'production', 'singleton');
+
+container.registerConditional('storage',
+  (c) => c.resolve('env') === 'production',
+  () => new ProdStorage(), 'singleton', [], 0);
+container.registerConditional('storage',
+  (c) => c.resolve('env') === 'development',
+  () => new DevStorage(), 'singleton', [], 1);
+container.register('storage', () => new MemoryStorage(), 'singleton'); // 默认回退
+
+// resolve 按环境选择实现
+const storage = container.resolve<Storage>('storage'); // ProdStorage（env=production）
+```
+
+### InjectContainerRef
+
+条件谓词参数类型（最小结构类型，避免循环依赖）：
+
+```typescript
+interface InjectContainerRef {
+  resolve<T>(key: string): T;
+  resolveAsync<T>(key: string): Promise<T>;
+  has(key: string): boolean;
+  getStats(): ContainerStats;
+}
+```
+
+Container 结构上满足此接口；谓词通过它查询环境/其他依赖以决定选用。
+
+### Container 条件注入方法
+
+#### getConditionalProviders()
+
+获取某 key 的条件 Provider 列表（按评估顺序，只读副本）。
+
+```typescript
+getConditionalProviders(key: string): Array<{ name: string; priority: number; scope: Scope }>
+```
+
+#### clearConditionalProviders()
+
+清除某 key 的全部条件 Provider（保留默认 Provider，同时清除条件 singleton 缓存）。
+
+```typescript
+clearConditionalProviders(key: string): boolean
+```
+
+#### has()
+
+检查 Provider 是否已注册（含条件 Provider）。
+
+```typescript
+has(key: string): boolean  // 默认 Provider 或任一条件 Provider 存在即 true
+```
+
+### 行为说明
+
+- **优先级排序**：条件 Provider 按 priority 升序评估（数值越小越先）；同优先级保持注册顺序
+- **首个匹配即选用**：首个 `when=true` 被选用后短路（后续条件不评估）
+- **默认回退**：无条件匹配时回退到默认 Provider（register 注册）；均无抛 PROVIDER_NOT_FOUND
+- **when 抛错跳过**：谓词抛错视为不匹配（跳过继续评估下一个；日志记录）——安全侧，一个坏条件不阻断解析
+- **环境感知**：`when` 接收容器引用，可 resolve 其他 Provider 查询环境（如 env/tenant）
+- **singleton 身份校验**：缓存命中时比对 selectionId（条件源 `c:<name>` / 默认源 `d`）；条件变化/源切换时身份变化触发重建，避免返回过期实例
+- **transient 每次评估**：transient 作用域每次 resolve 重新评估条件（无缓存）
+- **统计计数**：条件 Provider 计入 `stats.providerCount`
+- **异步默认回退**：条件为同步，默认 Provider 可为异步（registerLazy）；条件不匹配时 resolveAsync 走异步默认路径
+- **unregister/clear 清理**：注销/清除容器时同步清理条件注册表与 selectionId 记录
+
+---
+
+## 工厂模式增强（factoryArgs + cachePolicy + 组合）
+
+### 概述
+
+三项增强：① 工厂参数注入（静态 `factoryArgs` + 动态 `resolveWithArgs`）；② 工厂缓存策略（`cache`/`no-cache`/`lazy-cache`）；③ 工厂组合（`decorateFactory` 装饰器 + 内置 memoize/validate/wrapErrors）。
+
+不配置时行为与 v0.2.x 完全一致（零开销）。
+
+### 工厂参数注入
+
+#### 静态参数（factoryArgs）
+
+register/registerConditional 的第 5/8 参数传入静态参数对象，工厂调用时作为首参传递：
+
+```typescript
+container.register('api',
+  (config) => new Api(config.url),  // 工厂接收 config 参数
+  'singleton', [], { url: '/v1' });  // factoryArgs
+
+const api = container.resolve('api'); // 工厂收到 { url: '/v1' }
+```
+
+#### 动态参数（resolveWithArgs）
+
+覆盖注册时的静态 factoryArgs，用动态参数调用工厂（始终创建新实例，绕过缓存）：
+
+```typescript
+resolveWithArgs<T>(key: string, args: Record<string, any>): T
+```
+
+```typescript
+// 注册时带默认参数
+container.register('api', (config) => new Api(config), 'singleton', [], { url: '/v1' });
+
+// 动态覆盖参数创建多实例（多租户/多环境）
+const apiV1 = container.resolveWithArgs('api', { url: '/v1' });
+const apiV2 = container.resolveWithArgs('api', { url: '/v2' });
+```
+
+| 行为 | 说明 |
+|------|------|
+| 不缓存 | 动态参数意味着每次调用可能不同实例，始终创建新实例 |
+| 异步防御 | 遇异步 Provider（registerLazy）抛明确错误引导 resolveAsync |
+| 条件兼容 | 与条件注入语义一致（selectProvider 选择后传动态参数） |
+
+### 工厂缓存策略（cachePolicy）
+
+register/registerConditional 的缓存策略参数：
+
+```typescript
+container.register('svc', factory, 'singleton', [], undefined, 'no-cache');
+```
+
+| 策略 | 行为 |
+|------|------|
+| `cache`（默认） | singleton 缓存实例，transient 每次新建（与 v0.2.x 一致） |
+| `no-cache` | 即使 singleton 也每次新建（工厂有副作用或需最新状态时） |
+| `lazy-cache` | 首次 resolve 创建并缓存，后续命中（等同 singleton 但语义显式） |
+
+不配置时沿用 scope 默认缓存语义（与 v0.2.x 一致）。
+
+### 工厂组合（decorateFactory）
+
+组合工厂装饰器：包装基础工厂添加横切行为（日志/缓存/校验/错误包装）。组合后的工厂可直接传给 register/registerConditional/registerLazy。
+
+```typescript
+import { decorateFactory, memoizeFactory } from '@oh-arsenal/inject';
+
+const base = (config) => new Database(config);
+const withLogging = (next) => (config) => { console.log('creating', config); return next(config); };
+
+const loggedCreate = decorateFactory(base, withLogging);
+container.register('database', loggedCreate, 'singleton', [], { url: '/db' });
+```
+
+#### decorateFactory()
+
+```typescript
+decorateFactory<T>(base: FactoryFn<T>, ...decorators: Array<FactoryDecorator<T>>): FactoryFn<T>
+```
+
+`decorateFactory(base, d1, d2, d3)` 等价于 `d1(d2(d3(base))`：d3 最先包裹 base（最内层），d1 最后包裹（最外层）。调用顺序自顶向下：d1 → d2 → d3 → base。
+
+#### 内置装饰器
+
+| 装饰器 | 功能 |
+|--------|------|
+| `memoizeFactory(next)` | 记忆化：同参数（JSON 键）返回缓存实例；参数不可序列化时退化为不缓存 |
+| `validateFactory(next, validator)` | 参数校验：validator 返回 false 或抛错则拒绝（不调用基础工厂） |
+| `wrapFactoryErrors(next, context)` | 错误包装：捕获工厂错误包装为带上下文消息的 Error，原错误保留为 cause |
+
+```typescript
+// 组合：错误包装（外）→ 记忆化（中）→ 校验（内）→ base
+const composed = decorateFactory(
+  base,
+  (next) => wrapFactoryErrors(next, 'api'),
+  memoizeFactory,
+  (next) => validateFactory(next, (args) => !!args && typeof args.url === 'string')
+);
+```
+
+### 行为说明
+
+- **factoryArgs 首参传递**：配置时工厂接收参数对象作为首参；未配置时工厂无参调用（向后兼容）
+- **resolveWithArgs 不缓存**：动态参数语义始终创建新实例；需缓存用 factoryArgs + resolve
+- **no-cache 优先级**：cachePolicy='no-cache' 覆盖 singleton 默认缓存（每次新建）
+- **装饰器组合顺序**：参数顺序从外到内（d1 最外层先执行）；reduceRight 实现
+- **memoize 键**：JSON.stringify(args)；循环引用/不可序列化参数退化为不缓存
+- **validate 拒绝**：validator 返回 false 抛 TypeError，基础工厂不调用
+- **wrapErrors cause**：原错误保留为 cause 属性，便于错误链追溯
+- **Container 集成**：组合工厂可直接注册；singleton 缓存与组合工厂的记忆化可叠加（双缓存，各自独立）
 
 ---
 

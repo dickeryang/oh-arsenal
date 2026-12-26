@@ -18,6 +18,17 @@
 // 导出核心类
 export { Container } from './container';
 
+// 导出工厂组合工具
+export {
+  decorateFactory,
+  memoizeFactory,
+  validateFactory,
+  wrapFactoryErrors,
+} from './factory-utils';
+
+// 导出工厂工具类型
+export type { FactoryFn, FactoryDecorator } from './factory-utils';
+
 // 导出类型定义
 export type {
   Provider,
@@ -25,6 +36,8 @@ export type {
   InjectionConfig,
   ResolveResult,
   ContainerStats,
+  ConditionalProvider,
+  InjectContainerRef,
 } from './types';
 
 // 导出错误类型

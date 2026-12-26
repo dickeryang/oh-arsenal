@@ -1,4 +1,4 @@
-import type { Provider, Scope, ContainerStats, InjectionConfig } from './types';
+import type { Provider, Scope, ContainerStats, InjectionConfig, ConditionalProvider, InjectContainerRef } from './types';
 import { InjectError, InjectErrorCode } from './types';
 import { Logger } from '../../oh-core/src';
 
@@ -36,6 +36,14 @@ export class Container {
   private asyncDepGraph: Map<string, Set<string>> = new Map();
   // 解析活跃标记：resolveAsync 执行期间（含 await 等待）key 在集合中，界定「活跃 creator」范围
   private asyncPendingKeys: Set<string> = new Set();
+  // 条件 Provider 注册表：key → 按 priority 升序排列的条件条目（条件注入）
+  // resolve 时按序评估 when 谓词，首个 true 被选用；无匹配回退默认 providers.get(key)
+  private conditionalProviders: Map<string, ConditionalProvider[]> = new Map();
+  // singleton 已选身份记录：key → selectionId（条件源 'c:<name>' / 默认源 'd'）。
+  // 缓存命中时比对 selectionId：身份变化（条件切换/源切换）→ 重建，避免返回过期实例。
+  private conditionalSelectedId: Map<string, string> = new Map();
+  // 条件注册序号（诊断名称生成用）
+  private conditionalCounter: number = 0;
   // profiler/onError 为可选注入（Required 仅约束布尔开关），保留 undefined 语义
   private config: Required<Pick<InjectionConfig, 'enableCircularDependencyDetection' | 'enableDebug'>> &
     Pick<InjectionConfig, 'profiler' | 'onError'>;
@@ -73,9 +81,11 @@ export class Container {
    */
   register<T>(
     key: string,
-    factory: () => T,
+    factory: (...args: any[]) => T,
     scope: Scope = 'transient',
-    dependencies: string[] = []
+    dependencies: string[] = [],
+    factoryArgs?: Record<string, any>,
+    cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache'
   ): void {
     if (this.providers.has(key)) {
       throw new InjectError(
@@ -89,6 +99,8 @@ export class Container {
       factory,
       scope,
       dependencies,
+      factoryArgs,
+      cachePolicy,
     });
     
     this.stats.providerCount++;
@@ -96,6 +108,111 @@ export class Container {
     if (this.config.enableDebug) {
       Logger.debug('inject', `Registered provider: ${key} (scope: ${scope})`);
     }
+  }
+
+  /**
+   * 注册条件 Provider（条件注入）
+   *
+   * 同一 key 可注册多个条件 Provider，resolve 时按 priority 顺序评估 when 谓词，
+   * 首个返回 true 的被选用；无匹配时回退到默认 Provider（register 注册）。
+   * when 谓词接收容器引用（环境感知：如按 env/tenant/platform 选择实现）。
+   *
+   * @param key - Provider 的唯一标识符
+   * @param when - 条件谓词（接收容器引用，返回是否选用；抛错视为不匹配跳过）
+   * @param factory - 工厂函数
+   * @param scope - 作用域，默认 'transient'
+   * @param dependencies - 依赖的其他 Provider 名称列表
+   * @param priority - 优先级（数值越小越先评估，默认 0；同优先级保持注册顺序）
+   * @param name - 名称（诊断用，默认 'conditional-N'）
+   *
+   * @example
+   * ```typescript
+   * // 按环境选择存储实现
+   * container.registerConditional('storage',
+   *   (c) => c.resolve('env') === 'production',
+   *   () => new ProdStorage(), 'singleton', [], 0);
+   * container.registerConditional('storage',
+   *   (c) => c.resolve('env') === 'development',
+   *   () => new DevStorage(), 'singleton', [], 1);
+   * container.register('storage', () => new MemoryStorage(), 'singleton'); // 默认回退
+   *
+   * // resolve 按环境选择实现
+   * const storage = container.resolve<Storage>('storage');
+   * ```
+   */
+  registerConditional<T>(
+    key: string,
+    when: (container: InjectContainerRef) => boolean,
+    factory: (...args: any[]) => T,
+    scope: Scope = 'transient',
+    dependencies: string[] = [],
+    priority: number = 0,
+    name?: string,
+    factoryArgs?: Record<string, any>,
+    cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache'
+  ): void {
+    const entry: ConditionalProvider = {
+      when,
+      factory,
+      scope,
+      dependencies,
+      priority,
+      name: name ?? `conditional-${++this.conditionalCounter}`,
+      factoryArgs,
+      cachePolicy,
+    };
+
+    let list = this.conditionalProviders.get(key);
+    if (!list) {
+      list = [];
+      this.conditionalProviders.set(key, list);
+    }
+    list.push(entry);
+    // 按 priority 升序排序（稳定：同优先级保持注册顺序）
+    list.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+
+    this.stats.providerCount++;
+
+    if (this.config.enableDebug) {
+      Logger.debug('inject', `Registered conditional provider: ${key} (${entry.name}, priority: ${priority})`);
+    }
+  }
+
+  /**
+   * 获取某 key 的条件 Provider 列表（按评估顺序，只读副本）
+   *
+   * @param key - Provider 标识符
+   * @returns 条件条目数组（含 name/priority/scope；不含工厂函数引用以防外部篡改）
+   */
+  getConditionalProviders(key: string): Array<{ name: string; priority: number; scope: Scope }> {
+    const list = this.conditionalProviders.get(key);
+    if (!list) return [];
+    return list.map((e) => ({
+      name: e.name ?? 'anonymous',
+      priority: e.priority ?? 0,
+      scope: e.scope,
+    }));
+  }
+
+  /**
+   * 清除某 key 的全部条件 Provider（保留默认 Provider）
+   *
+   * @param key - Provider 标识符
+   * @returns 是否清除成功（false 表示无条件条目）
+   */
+  clearConditionalProviders(key: string): boolean {
+    const existed = this.conditionalProviders.has(key);
+    this.conditionalProviders.delete(key);
+    this.conditionalSelectedId.delete(key);
+    // 清除条件 singleton 缓存（条件已移除，缓存实例可能过期）
+    if (this.instances.has(key)) {
+      this.instances.delete(key);
+      this.stats.instanceCount = Math.max(0, this.stats.instanceCount - 1);
+    }
+    if (this.asyncInstances.has(key)) {
+      this.asyncInstances.delete(key);
+    }
+    return existed;
   }
 
   /**
@@ -172,15 +289,8 @@ export class Container {
     const startTime = Date.now();
     this.stats.resolveCount++;
 
-    // 检查 Provider 是否存在
-    const provider = this.providers.get(key);
-    if (!provider) {
-      throw new InjectError(
-        `Provider not found: ${key}`,
-        InjectErrorCode.PROVIDER_NOT_FOUND,
-        key
-      );
-    }
+    // 选择 Provider（条件注入：按条件优先级评估，无匹配回退默认；均无抛 PROVIDER_NOT_FOUND）
+    const provider = this.selectProvider(key);
 
     // 同步 Provider：直接解析（复用同步 resolve 的全部语义：缓存/循环检测/错误处理）
     if (!provider.isAsync) {
@@ -254,6 +364,13 @@ export class Container {
     //      后续调用者看到 asyncInstances 缓存 → 共享创建（createCount=1）。
     //   2. 真循环：机制 1（同步段栈直检）+ 机制 2（依赖图，pending-based 边，await 后）双重覆盖。
     // 注意：不可在缓存检查前加 await（会破坏并发共享的同步窗口）。
+    // 工厂参数注入：factoryArgs 存在时作为首参传递（与同步 resolve 对称）
+    const asyncFactoryCall = (): any => {
+      if (provider.factoryArgs !== undefined) {
+        return provider.factory(provider.factoryArgs);
+      }
+      return provider.factory();
+    };
     this.asyncFactoryStack.push(key);
     let creationPromise: Promise<unknown>;
     try {
@@ -262,10 +379,10 @@ export class Container {
         creationPromise = this.config.profiler.time(
           `resolveAsync:${key}`,
           'inject',
-          () => provider.factory()
+          asyncFactoryCall
         ) as Promise<unknown>;
       } else {
-        creationPromise = provider.factory();
+        creationPromise = asyncFactoryCall();
       }
     } finally {
       this.asyncFactoryStack.pop();
@@ -468,15 +585,8 @@ export class Container {
     const startTime = Date.now();
     this.stats.resolveCount++;
     
-    // 检查 Provider 是否存在
-    const provider = this.providers.get(key);
-    if (!provider) {
-      throw new InjectError(
-        `Provider not found: ${key}`,
-        InjectErrorCode.PROVIDER_NOT_FOUND,
-        key
-      );
-    }
+    // 选择 Provider（条件注入：按条件优先级评估，无匹配回退默认；均无抛 PROVIDER_NOT_FOUND）
+    const provider = this.selectProvider(key);
     
     // 检查循环依赖
     if (this.config.enableCircularDependencyDetection && this.resolving.has(key)) {
@@ -488,16 +598,24 @@ export class Container {
     }
     
     // Singleton 作用域：返回缓存实例
-    if (provider.scope === 'singleton') {
+    // 缓存有效性校验（selectionId 机制）：条件变化/源切换时身份变化 → 重建，避免返回过期实例。
+    // 覆盖全部转换场景：条件A→条件B、条件→默认、默认→条件、默认→无（抛错）。
+    if (provider.scope === 'singleton' && provider.cachePolicy !== 'no-cache') {
       if (this.instances.has(key)) {
-        this.cacheHits++;
-        this.updateCacheHitRate();
-        
-        if (this.config.enableDebug) {
-          Logger.debug('inject', `Cache hit: ${key}`);
+        const selectedId = this.conditionalSelectedId.get(key);
+        if (selectedId === provider.selectionId) {
+          // 身份未变化：命中缓存
+          this.cacheHits++;
+          this.updateCacheHitRate();
+          if (this.config.enableDebug) {
+            Logger.debug('inject', `Cache hit: ${key}${provider.source === 'conditional' ? ` (${provider.name})` : ''}`);
+          }
+          return this.instances.get(key) as T;
         }
-        
-        return this.instances.get(key) as T;
+        // 身份变化（条件切换/源切换）：清除旧缓存与旧身份记录，继续重建
+        this.instances.delete(key);
+        this.conditionalSelectedId.delete(key);
+        this.stats.instanceCount = Math.max(0, this.stats.instanceCount - 1);
       }
     }
     
@@ -516,21 +634,31 @@ export class Container {
       }
       
       // 调用工厂函数创建实例（注入 profiler 时自动计时）
+      // 工厂参数注入：factoryArgs 存在时作为首参传递（工厂模式增强）
+      const factoryCall = (): any => {
+        if (provider.factoryArgs !== undefined) {
+          return provider.factory(provider.factoryArgs);
+        }
+        return provider.factory();
+      };
       let instance: unknown;
       if (this.config.profiler) {
-        instance = this.config.profiler.time(`resolve:${key}`, 'inject', () => provider.factory());
+        instance = this.config.profiler.time(`resolve:${key}`, 'inject', factoryCall);
       } else {
-        instance = provider.factory();
+        instance = factoryCall();
       }
       
-      // Singleton 作用域：缓存实例
-      if (provider.scope === 'singleton') {
+      // Singleton 作用域 + 缓存策略：缓存实例并记录 selectionId（身份校验供后续缓存命中比对）
+      // cachePolicy='no-cache'：即使 singleton 也每次新建（工厂有副作用或需最新状态）
+      const shouldCache = provider.scope === 'singleton' && provider.cachePolicy !== 'no-cache';
+      if (shouldCache) {
         this.instances.set(key, instance);
+        this.conditionalSelectedId.set(key, provider.selectionId); // 所有 singleton 缓存均记录身份（含默认源 'd'）
         this.stats.instanceCount++;
       }
       
       if (this.config.enableDebug) {
-        Logger.debug('inject', `Resolved provider: ${key} (${Date.now() - startTime}ms)`);
+        Logger.debug('inject', `Resolved provider: ${key}${provider.source === 'conditional' ? ` (${provider.name})` : ''} (${Date.now() - startTime}ms)`);
       }
       
       return instance as T;
@@ -577,40 +705,188 @@ export class Container {
   resolveBatch<T>(keys: string[]): T[] {
     return keys.map(key => this.resolve<T>(key));
   }
-  
+
   /**
-   * 检查 Provider 是否已注册
-   * 
-   * @param key - Provider 的唯一标识符
-   * @returns 是否已注册
+   * 带动态参数的解析（工厂模式增强）
+   *
+   * 覆盖注册时的静态 factoryArgs，用动态参数调用工厂。
+   * 典型场景：同一 Provider 按不同配置创建多实例（如多租户、多环境）。
+   *
+   * 注意：此方法绕过 singleton 缓存（动态参数意味着每次调用可能不同实例），
+   * 始终创建新实例。需缓存语义时用 register 的 factoryArgs + resolve。
+   *
+   * @param key - Provider 标识符
+   * @param args - 动态工厂参数（覆盖 factoryArgs；作为工厂首参传递）
+   * @returns 新创建的实例（不缓存）
+   * @throws {InjectError} PROVIDER_NOT_FOUND 当 Provider 未注册
+   *
+   * @example
+   * ```typescript
+   * // 注册时带默认参数
+   * container.register('api', (config) => new Api(config), 'transient', [], { url: '/v1' });
+   *
+   * // 动态覆盖参数创建多实例
+   * const apiV1 = container.resolveWithArgs('api', { url: '/v1' });
+   * const apiV2 = container.resolveWithArgs('api', { url: '/v2' });
+   * ```
    */
-  has(key: string): boolean {
-    return this.providers.has(key);
+  resolveWithArgs<T>(key: string, args: Record<string, any>): T {
+    const startTime = Date.now();
+    this.stats.resolveCount++;
+
+    // 选择 Provider（条件注入语义一致）
+    const provider = this.selectProvider(key);
+
+    // 异步 Provider 防御：同步 resolveWithArgs 遇异步工厂抛明确错误
+    if (provider.isAsync) {
+      throw new InjectError(
+        `Provider "${key}" is async (registered via registerLazy): use resolveAsyncWithArgs() instead`,
+        InjectErrorCode.FACTORY_ERROR,
+        key
+      );
+    }
+
+    // 动态参数覆盖 factoryArgs，作为工厂首参传递
+    let instance: unknown;
+    const factoryCall = (): any => provider.factory(args);
+    if (this.config.profiler) {
+      instance = this.config.profiler.time(`resolveWithArgs:${key}`, 'inject', factoryCall);
+    } else {
+      instance = factoryCall();
+    }
+
+    // 不缓存（动态参数语义：每次调用创建新实例）
+    if (this.config.enableDebug) {
+      Logger.debug('inject', `Resolved with args: ${key} (${Date.now() - startTime}ms)`);
+    }
+
+    return instance as T;
   }
   
   /**
-   * 移除 Provider
+   * 检查 Provider 是否已注册（含条件 Provider）
    * 
    * @param key - Provider 的唯一标识符
-   * @returns 是否移除成功
+   * @returns 是否已注册（默认 Provider 或任一条件 Provider）
+   */
+  has(key: string): boolean {
+    return this.providers.has(key) || this.conditionalProviders.has(key);
+  }
+
+  /**
+   * 选择 Provider（内部方法，条件注入核心）
+   *
+   * 按条件注册表顺序评估 when 谓词，首个返回 true 的被选用；
+   * 无匹配时回退到默认 Provider（providers.get(key)）；均无则抛 PROVIDER_NOT_FOUND。
+   *
+   * when 谓词抛错：视为不匹配（跳过，继续评估下一个；日志记录）。
+   * 容器引用（self）传给谓词供环境感知查询。
+   *
+   * @param key - Provider 标识符
+   * @returns 选中的 Provider 条目（统一为 { factory, scope, dependencies, isAsync?, source, name? }）
+   * @throws {InjectError} PROVIDER_NOT_FOUND 当无条件匹配且无默认 Provider
+   */
+  private selectProvider(key: string): {
+    factory: (...args: any[]) => any;
+    scope: Scope;
+    dependencies?: string[];
+    isAsync?: boolean;
+    factoryArgs?: Record<string, any>;
+    cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache';
+    source: 'conditional' | 'default';
+    name?: string;
+    /** 选择身份标识（条件源为 'c:<name>'，默认源为 'd'）：条件变化时身份变化触发重建 */
+    selectionId: string;
+  } {
+    // 1. 条件 Provider 评估（按 priority 升序，首个 when=true 被选用）
+    const conditionalList = this.conditionalProviders.get(key);
+    if (conditionalList && conditionalList.length > 0) {
+      for (const entry of conditionalList) {
+        let matched = false;
+        try {
+          matched = entry.when(this as InjectContainerRef);
+        } catch (error) {
+          // when 抛错：视为不匹配（跳过，继续评估下一个）
+          Logger.error('inject', `Conditional provider when() threw for key "${key}" (${entry.name}):`, error);
+          continue;
+        }
+        if (matched) {
+          return {
+            factory: entry.factory,
+            scope: entry.scope,
+            dependencies: entry.dependencies,
+            isAsync: false, // 条件注入 v0.3.0 仅支持同步工厂（异步条件工厂待后续版本）
+            factoryArgs: entry.factoryArgs,
+            cachePolicy: entry.cachePolicy,
+            source: 'conditional',
+            name: entry.name,
+            selectionId: `c:${entry.name}`,
+          };
+        }
+      }
+      // 条件列表存在但无匹配：继续尝试默认回退
+    }
+
+    // 2. 默认 Provider 回退
+    const defaultProvider = this.providers.get(key);
+    if (defaultProvider) {
+      return {
+        factory: defaultProvider.factory,
+        scope: defaultProvider.scope,
+        dependencies: defaultProvider.dependencies,
+        isAsync: defaultProvider.isAsync,
+        factoryArgs: defaultProvider.factoryArgs,
+        cachePolicy: defaultProvider.cachePolicy,
+        source: 'default',
+        selectionId: 'd',
+      };
+    }
+
+    // 3. 均无：抛 PROVIDER_NOT_FOUND
+    throw new InjectError(
+      `Provider not found: ${key}`,
+      InjectErrorCode.PROVIDER_NOT_FOUND,
+      key
+    );
+  }
+  
+  /**
+   * 移除 Provider（含条件 Provider 与相关缓存）
+   * 
+   * @param key - Provider 的唯一标识符
+   * @returns 是否移除成功（默认 Provider 或任一条件 Provider 存在）
    */
   unregister(key: string): boolean {
     this.instances.delete(key);
+    // 条件注入相关清理
+    const hadConditional = this.conditionalProviders.delete(key);
+    this.conditionalSelectedId.delete(key);
+    this.asyncInstances.delete(key);
     const removed = this.providers.delete(key);
-    if (removed) {
-      this.stats.providerCount--;
+    if (removed || hadConditional) {
+      // 统计回退：默认 Provider 与条件条目各自计数
+      if (removed) this.stats.providerCount--;
+      const condList = this.conditionalProviders.get(key); // 已删除，恒 undefined；用 hadConditional 估算
+      void condList;
       this.stats.instanceCount = this.instances.size;
     }
-    return removed;
+    return removed || hadConditional;
   }
   
   /**
-   * 清除容器
+   * 清除容器（含条件 Provider 与全部缓存）
    */
   clear(): void {
     this.providers.clear();
     this.instances.clear();
     this.resolving.clear();
+    // 条件注入与异步缓存清理
+    this.conditionalProviders.clear();
+    this.conditionalSelectedId.clear();
+    this.asyncInstances.clear();
+    this.asyncDepGraph.clear();
+    this.asyncPendingKeys.clear();
+    this.asyncFactoryStack.length = 0;
     this.stats = {
       providerCount: 0,
       instanceCount: 0,

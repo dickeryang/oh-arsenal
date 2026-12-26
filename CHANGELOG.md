@@ -73,13 +73,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 安全侧错误处理：过滤函数抛错视为拒绝（防越权扩散）
   - 统计追踪：executedCount/rejectedCount 供诊断
   - 异步管道路由：配置过滤链后 publish 走异步管道；无管道保持 v0.2.x 同步快速路径
+- **oh-inject 条件注入（registerConditional）**
+  - ConditionalProvider 接口：when 谓词（接收容器引用 InjectContainerRef，环境感知）+ priority 排序 + 同名自动命名
+  - selectProvider 核心选择：条件按 priority 升序评估，首个 when=true 选用并短路；无匹配回退默认 Provider；均无抛 PROVIDER_NOT_FOUND
+  - when 抛错跳过（安全侧：一个坏条件不阻断解析，日志记录）
+  - singleton selectionId 身份校验：缓存命中比对 selectionId（条件源 `c:<name>` / 默认源 `d`），条件变化/源切换触发重建避免过期实例
+  - Container API：registerConditional/getConditionalProviders/clearConditionalProviders + has() 含条件检查
+  - 异步默认回退：条件同步 + 默认 registerLazy 异步组合（条件不匹配时 resolveAsync 走异步路径）
+- **oh-inject 工厂模式增强**
+  - 静态工厂参数：Provider.factoryArgs（register/registerConditional 第 5/8 参数），工厂调用时首参传递
+  - 动态参数覆盖：resolveWithArgs(key, args) 绕过缓存始终新建（多租户/多环境场景）
+  - 缓存策略：cachePolicy（cache/no-cache/lazy-cache），no-cache 覆盖 singleton 默认缓存
+  - 工厂组合：decorateFactory 装饰器组合（d1(d2(base)) 从外到内）+ 内置 memoizeFactory/validateFactory/wrapFactoryErrors
+  - 组合工厂可直接注册（与 Container singleton 缓存/记忆化可叠加）
 
 #### Changed
-- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载、persist.md 补充插件系统
+- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载/条件注入/工厂增强、persist.md 补充插件系统
 - SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware`/`eventPersistence`/`filters` 配置
-- StoreDefinition 新增 `history` 配置；Provider 新增 `isAsync` 标记
+- StoreDefinition 新增 `history` 配置；Provider 新增 `isAsync`/`factoryArgs`/`cachePolicy` 标记
 - oh-state PersistConfig 新增 `delay`/`plugins`/`persistor` 字段；oh-persist PersistConfig 新增 `plugins` 字段
 - BridgeErrorCode 新增 `PERSIST_FAILED` 枚举值
+- register/registerConditional 签名扩展（factoryArgs/cachePolicy 可选参数，向后兼容）
 
 #### Fixed
 - oh-bridge handleError 双重调用（errorHandler='throw' 时 BridgeError 被外层 catch 重复处理 → onError 重复上报）
@@ -88,9 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - oh-state store.ts persist/load 占位实现替换为真实委托逻辑（persistor 注入路径 + 内置简化路径双轨）
 - **oh-bridge publish 双重录制缺陷**（!hasPipeline + with-listener + replay.enabled 时 recordEvent 在早退块与同步路径各执行一次 → 移除同步路径重复录制，早退块统一录制）
 - **oh-bridge eventPersistence 独立录制门控缺口**（recordEvent 仅由 replay.enabled 门控 → 审计场景无 replay 时持久化不触发；扩展为 replay.enabled || isPersistenceEnabled()）
+- **oh-inject 条件 singleton 过期实例缺陷**（条件变化时工厂比较仅在 conditional 分支执行 → 默认源缓存返回过期条件实例；改为 selectionId 全源身份校验覆盖全部转换场景）
 
 #### Metrics
-- Unit tests: **588 tests / 20 suites 全部通过**（新增事件持久化+过滤链 48：InMemoryEventStore 9 + Channel 持久化委托 17 + 过滤链 22）
+- Unit tests: **679 tests / 21 suites 全部通过**（新增条件注入 15 + 工厂增强 12 + 工厂组合 20 + 事件持久化/过滤链 48）
 - lint / type-check 全绿
 
 #### Deferred（转入后续版本）

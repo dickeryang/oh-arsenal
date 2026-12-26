@@ -93,9 +93,9 @@
 - [x] **高级依赖注入（部分）**
   - [x] 懒加载支持—— registerLazy + resolveAsync（异步工厂 + singleton Promise 缓存 + preload 预热）
   - [x] 异步循环依赖检测—— 工厂栈直检 + pending-based 依赖图可达性（时序无关）
+  - [x] 条件注入—— registerConditional（when 谓词环境感知 + priority 排序 + selectionId 身份校验 + 默认回退）
+  - [x] 工厂模式增强—— factoryArgs 静态参数 + resolveWithArgs 动态覆盖 + cachePolicy 缓存策略 + decorateFactory 组合（memoize/validate/wrapErrors）
   - [ ] 动态模块加载（待开始，依赖懒加载基础已就绪）
-  - [ ] 条件注入（待开始）
-  - [ ] 工厂模式增强（待开始）
 
 - [x] **高级事件总线（部分）**
   - [x] 事件回放（event replay）—— Channel 录制缓冲 + 新订阅者回放（filter/once 语义）

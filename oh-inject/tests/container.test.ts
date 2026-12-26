@@ -685,6 +685,390 @@ describe('Container', () => {
       container.clear();
     });
   });
+
+  describe('条件注入（registerConditional）', () => {
+    it('should select conditional provider when predicate matches', () => {
+      const container = new Container();
+
+      container.registerConditional('storage', () => true, () => new MockDatabase(), 'singleton');
+
+      const result = container.resolve('storage');
+      expect(result).toBeInstanceOf(MockDatabase);
+
+      container.clear();
+    });
+
+    it('should evaluate conditionals in priority order (first match wins)', () => {
+      const container = new Container();
+      const order: string[] = [];
+
+      container.registerConditional('svc', () => { order.push('low'); return false; }, () => 'low', 'singleton', [], 10);
+      container.registerConditional('svc', () => { order.push('high'); return true; }, () => 'high', 'singleton', [], 1);
+      container.registerConditional('svc', () => { order.push('mid'); return true; }, () => 'mid', 'singleton', [], 5);
+
+      const result = container.resolve('svc');
+
+      expect(result).toBe('high'); // 优先级 1 最先匹配
+      expect(order).toEqual(['high']); // 匹配后短路（mid/low 不评估）
+
+      container.clear();
+    });
+
+    it('should fall back to default provider when no conditional matches', () => {
+      const container = new Container();
+
+      container.registerConditional('storage', () => false, () => 'conditional', 'singleton');
+      container.register('storage', () => 'default', 'singleton');
+
+      const result = container.resolve('storage');
+
+      expect(result).toBe('default'); // 无条件匹配 → 默认回退
+
+      container.clear();
+    });
+
+    it('should throw PROVIDER_NOT_FOUND when no conditional matches and no default', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => false, () => 'x', 'singleton');
+
+      expect(() => container.resolve('svc')).toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should skip conditional when when() throws (safe side, try next)', () => {
+      const container = new Container();
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation();
+
+      container.registerConditional('svc', () => { throw new Error('when broken'); }, () => 'bad', 'singleton', [], 0);
+      container.registerConditional('svc', () => true, () => 'good', 'singleton', [], 1);
+
+      const result = container.resolve('svc');
+
+      expect(result).toBe('good'); // 第一个 when 抛错跳过，第二个匹配
+      expect(errorSpy).toHaveBeenCalled(); // 抛错被记录
+
+      errorSpy.mockRestore();
+      container.clear();
+    });
+
+    it('should pass container reference to when() for environment-aware selection', () => {
+      const container = new Container();
+
+      // 模拟环境感知：when 接收容器引用，可查询其他 Provider
+      container.register('env', () => 'production', 'singleton');
+      container.registerConditional('storage',
+        (c) => c.resolve('env') === 'production',
+        () => 'prod-storage', 'singleton');
+      container.registerConditional('storage',
+        (c) => c.resolve('env') === 'development',
+        () => 'dev-storage', 'singleton');
+
+      const result = container.resolve('storage');
+      expect(result).toBe('prod-storage'); // 环境为 production → 选 prod-storage
+
+      container.clear();
+    });
+
+    it('should rebuild singleton when condition changes (factory differs)', () => {
+      const container = new Container();
+      let useConditional = true;
+
+      container.registerConditional('svc', () => useConditional, () => 'conditional', 'singleton');
+      container.register('svc', () => 'default', 'singleton');
+
+      // 首次：条件匹配 → 条件实例
+      const first = container.resolve('svc');
+      expect(first).toBe('conditional');
+
+      // 条件变化：切换为默认
+      useConditional = false;
+      const second = container.resolve('svc');
+      expect(second).toBe('default'); // 工厂变化 → 重建
+
+      // 条件稳定：命中缓存（工厂未变化）
+      const third = container.resolve('svc');
+      expect(third).toBe('default');
+
+      container.clear();
+    });
+
+    it('should support transient scope (re-evaluate each resolve)', () => {
+      const container = new Container();
+      let callCount = 0;
+
+      container.registerConditional('svc', () => true, () => `instance-${++callCount}`, 'transient');
+
+      const first = container.resolve('svc');
+      const second = container.resolve('svc');
+
+      expect(first).toBe('instance-1');
+      expect(second).toBe('instance-2'); // transient：每次新建
+      expect(callCount).toBe(2);
+
+      container.clear();
+    });
+
+    it('should expose getConditionalProviders for introspection', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => true, () => 'a', 'singleton', [], 5, 'first');
+      container.registerConditional('svc', () => true, () => 'b', 'transient', [], 1, 'second');
+
+      const list = container.getConditionalProviders('svc');
+      expect(list).toHaveLength(2);
+      expect(list[0].name).toBe('second'); // 按优先级排序（1 < 5）
+      expect(list[1].name).toBe('first');
+
+      container.clear();
+    });
+
+    it('should return empty list for key without conditionals', () => {
+      const container = new Container();
+      container.register('svc', () => 'x', 'singleton');
+
+      expect(container.getConditionalProviders('svc')).toEqual([]);
+
+      container.clear();
+    });
+
+    it('should clear conditional providers via clearConditionalProviders', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => true, () => 'conditional', 'singleton');
+      container.register('svc', () => 'default', 'singleton');
+
+      // 先解析产生缓存
+      container.resolve('svc');
+
+      const cleared = container.clearConditionalProviders('svc');
+      expect(cleared).toBe(true);
+      expect(container.getConditionalProviders('svc')).toEqual([]);
+
+      // 条件清除后：默认回退（缓存已清除，重建）
+      const result = container.resolve('svc');
+      expect(result).toBe('default');
+
+      container.clear();
+    });
+
+    it('should include conditional providers in has() check', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => true, () => 'x', 'singleton');
+
+      expect(container.has('svc')).toBe(true); // 条件 Provider 也算已注册
+
+      container.clear();
+    });
+
+    it('should auto-generate names when not provided', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => true, () => 'a', 'singleton');
+      container.registerConditional('svc', () => true, () => 'b', 'singleton');
+
+      const list = container.getConditionalProviders('svc');
+      expect(list[0].name).toMatch(/^conditional-\d+$/); // 自动命名
+
+      container.clear();
+    });
+
+    it('should work with registerLazy default fallback (async default)', async () => {
+      const container = new Container();
+
+      // 条件为同步，默认为异步（registerLazy）
+      container.registerConditional('svc', () => false, () => 'sync-conditional', 'singleton');
+      container.registerLazy('svc', async () => 'async-default', 'singleton');
+
+      // 条件不匹配 → 异步默认回退（需 resolveAsync）
+      const result = await container.resolveAsync('svc');
+      expect(result).toBe('async-default');
+
+      container.clear();
+    });
+
+    it('should count conditional providers in stats.providerCount', () => {
+      const container = new Container();
+
+      const before = container.getStats().providerCount;
+      container.registerConditional('svc', () => true, () => 'x', 'singleton');
+      const after = container.getStats().providerCount;
+
+      expect(after).toBe(before + 1);
+
+      container.clear();
+    });
+  });
+
+  describe('工厂模式增强（factoryArgs + cachePolicy + resolveWithArgs）', () => {
+    it('should pass factoryArgs to factory as first argument', () => {
+      const container = new Container();
+      let receivedArgs: Record<string, any> | undefined;
+
+      container.register('api', (config: any) => {
+        receivedArgs = config;
+        return { url: config.url };
+      }, 'singleton', [], { url: '/v1' });
+
+      const result = container.resolve('api');
+
+      expect(receivedArgs).toEqual({ url: '/v1' });
+      expect(result).toEqual({ url: '/v1' });
+
+      container.clear();
+    });
+
+    it('should not pass args to factory when factoryArgs not configured (backward compatible)', () => {
+      const container = new Container();
+      let argCount = -1;
+
+      container.register('svc', (...args: any[]) => {
+        argCount = args.length;
+        return 'ok';
+      }, 'singleton');
+
+      container.resolve('svc');
+
+      expect(argCount).toBe(0); // 无 factoryArgs：工厂无参调用
+
+      container.clear();
+    });
+
+    it('should honor cachePolicy=no-cache (singleton creates new each time)', () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.register('svc', () => `instance-${++createCount}`, 'singleton', [], undefined, 'no-cache');
+
+      const first = container.resolve('svc');
+      const second = container.resolve('svc');
+
+      expect(first).toBe('instance-1');
+      expect(second).toBe('instance-2'); // no-cache：每次新建
+      expect(createCount).toBe(2);
+
+      container.clear();
+    });
+
+    it('should honor cachePolicy=cache (singleton caches, default behavior)', () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.register('svc', () => `instance-${++createCount}`, 'singleton', [], undefined, 'cache');
+
+      const first = container.resolve('svc');
+      const second = container.resolve('svc');
+
+      expect(first).toBe('instance-1');
+      expect(second).toBe('instance-1'); // cache：命中缓存
+      expect(createCount).toBe(1);
+
+      container.clear();
+    });
+
+    it('should default to cache behavior when cachePolicy not configured', () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.register('svc', () => `instance-${++createCount}`, 'singleton');
+
+      container.resolve('svc');
+      container.resolve('svc');
+
+      expect(createCount).toBe(1); // 默认缓存（与 v0.2.x 一致）
+
+      container.clear();
+    });
+
+    it('resolveWithArgs should override factoryArgs with dynamic args', () => {
+      const container = new Container();
+
+      container.register('api', (config: any) => ({ url: config.url }), 'singleton', [], { url: '/default' });
+
+      // 动态覆盖参数
+      const result = container.resolveWithArgs('api', { url: '/dynamic' });
+
+      expect(result).toEqual({ url: '/dynamic' }); // 动态参数覆盖静态 factoryArgs
+
+      container.clear();
+    });
+
+    it('resolveWithArgs should always create new instance (bypass cache)', () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.register('svc', () => `instance-${++createCount}`, 'singleton', [], { id: 1 });
+
+      const first = container.resolveWithArgs('svc', { id: 1 });
+      const second = container.resolveWithArgs('svc', { id: 1 });
+
+      expect(first).toBe('instance-1');
+      expect(second).toBe('instance-2'); // resolveWithArgs 不缓存
+      expect(createCount).toBe(2);
+
+      container.clear();
+    });
+
+    it('resolveWithArgs should throw for async provider', async () => {
+      const container = new Container();
+
+      container.registerLazy('svc', async () => 'async', 'singleton');
+
+      expect(() => container.resolveWithArgs('svc', {})).toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('resolveWithArgs should work with conditional providers', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => true, (config: any) => ({ selected: true, ...config }), 'singleton');
+
+      const result = container.resolveWithArgs('svc', { extra: 'data' });
+
+      expect(result).toEqual({ selected: true, extra: 'data' });
+
+      container.clear();
+    });
+
+    it('resolveWithArgs should throw PROVIDER_NOT_FOUND for unknown key', () => {
+      const container = new Container();
+
+      expect(() => container.resolveWithArgs('nonexistent', {})).toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('conditional provider should support factoryArgs', () => {
+      const container = new Container();
+
+      container.registerConditional('svc', () => true,
+        (config: any) => ({ configured: config.mode }), 'singleton', [], 0, 'cond', { mode: 'fast' });
+
+      const result = container.resolve('svc');
+
+      expect(result).toEqual({ configured: 'fast' });
+
+      container.clear();
+    });
+
+    it('conditional provider should support cachePolicy=no-cache', () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.registerConditional('svc', () => true,
+        () => `instance-${++createCount}`, 'singleton', [], 0, undefined, undefined, 'no-cache');
+
+      container.resolve('svc');
+      container.resolve('svc');
+
+      expect(createCount).toBe(2); // no-cache 生效
+
+      container.clear();
+    });
+  });
 });
 
 /**

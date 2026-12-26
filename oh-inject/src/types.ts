@@ -21,8 +21,9 @@ export interface Provider {
    * 工厂函数，用于创建依赖实例
    *
    * 同步工厂返回实例；异步工厂（registerLazy 注册）返回 Promise。
+   * 工厂参数注入时（factoryArgs 配置），工厂接收参数对象作为首参。
    */
-  factory: () => any;
+  factory: (...args: any[]) => any;
   
   /**
    * 作用域
@@ -41,6 +42,31 @@ export interface Provider {
    * 异步 Provider 必须用 resolveAsync 解析（同步 resolve 会抛明确错误）。
    */
   isAsync?: boolean;
+
+  /**
+   * 工厂参数（可选，工厂模式增强）
+   *
+   * 配置后工厂调用时接收此参数对象作为首参（典型：配置注入、选项传递）。
+   * 参数为静态快照（注册时固定）；动态参数用 resolveWithArgs(key, args) 覆盖。
+   *
+   * @example
+   * ```typescript
+   * container.register('api', (config) => new Api(config.url), 'singleton', [], { url: '/v1' });
+   * // resolve 时工厂收到 { url: '/v1' }
+   * ```
+   */
+  factoryArgs?: Record<string, any>;
+
+  /**
+   * 工厂缓存策略（可选，工厂模式增强）
+   *
+   * - `cache`（默认 singleton 行为）：singleton 缓存实例，transient 每次新建
+   * - `no-cache`：即使 singleton 也每次新建（工厂有副作用或需最新状态时）
+   * - `lazy-cache`：首次 resolve 创建并缓存，后续命中（等同 singleton 但语义显式）
+   *
+   * 不配置时沿用 scope 默认缓存语义（与 v0.2.x 一致）。
+   */
+  cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache';
 }
 
 /**
@@ -127,6 +153,90 @@ export interface ContainerStats {
    * 缓存命中率
    */
   cacheHitRate: number;
+}
+
+/**
+ * 容器引用接口（条件谓词参数，最小结构类型避免循环依赖）
+ *
+ * Container 结构上满足此接口；条件谓词通过它查询环境/其他依赖以决定选用。
+ */
+export interface InjectContainerRef {
+  resolve<T>(key: string): T;
+  resolveAsync<T>(key: string): Promise<T>;
+  has(key: string): boolean;
+  getStats(): ContainerStats;
+}
+
+/**
+ * 条件 Provider 条目（条件注入）
+ *
+ * 同一 key 可注册多个条件 Provider，resolve 时按 priority 顺序评估 when 谓词，
+ * 首个返回 true 的 Provider 被选用；无匹配时回退到默认 Provider（register 注册）。
+ * when 谓词接收容器引用（环境感知：如按 env/tenant/platform 选择实现）。
+ *
+ * @example
+ * ```typescript
+ * container.registerConditional('storage',
+ *   (c) => c.resolve('env') === 'production',
+ *   () => new ProdStorage(), 'singleton', [], 0);
+ * container.registerConditional('storage',
+ *   (c) => c.resolve('env') === 'development',
+ *   () => new DevStorage(), 'singleton', [], 1);
+ * container.register('storage', () => new MemoryStorage(), 'singleton'); // 默认回退
+ * ```
+ */
+export interface ConditionalProvider {
+  /**
+   * 条件谓词（接收容器引用，返回是否选用此 Provider）
+   *
+   * 抛错视为不匹配（跳过，继续评估下一个；日志记录）。
+   */
+  when: (container: InjectContainerRef) => boolean;
+
+  /**
+   * 工厂函数，用于创建依赖实例
+   *
+   * 工厂参数注入时（factoryArgs 配置），工厂接收参数对象作为首参。
+   */
+  factory: (...args: any[]) => any;
+
+  /**
+   * 作用域
+   */
+  scope: Scope;
+
+  /**
+   * 依赖的其他 Provider 名称列表
+   */
+  dependencies?: string[];
+
+  /**
+   * 优先级（数值越小越先评估，默认 0）
+   *
+   * 同优先级保持注册顺序（稳定排序）。
+   */
+  priority?: number;
+
+  /**
+   * 名称（诊断用，默认 'conditional-N'，N 为注册序号）
+   */
+  name?: string;
+
+  /**
+   * 工厂参数（可选，工厂模式增强）
+   *
+   * 配置后工厂调用时接收此参数对象作为首参。
+   */
+  factoryArgs?: Record<string, any>;
+
+  /**
+   * 工厂缓存策略（可选，工厂模式增强）
+   *
+   * - `cache`（默认）：singleton 缓存实例
+   * - `no-cache`：即使 singleton 也每次新建
+   * - `lazy-cache`：首次 resolve 创建并缓存
+   */
+  cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache';
 }
 
 /**
