@@ -59,21 +59,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 5 个内置插件：字段过滤（pick/omit）、版本迁移（afterLoad）、写入防抖（IO 节流 + shouldSkip 查询）、加密（可注入 cipher，默认 base64 混淆）、压缩（可注入 compressor，默认 gzip，阈值跳过）
   - Persistor 集成：persist/load 管道编排（filterState→序列化→压缩→加密→存储→afterPersist；读取→解密→解压→反序列化→迁移管道），getPluginManager 动态注册 API
   - oh-state Store persistor 委托注入：PersistConfig 新增 persistor 工厂 + PersistorLike 鸭子类型（oh-state 不直接依赖 oh-persist，避免循环依赖），persist/load/clear 委托真实存储，load 还原状态并抑制历史推入
+- **oh-bridge 事件持久化（EventStore）**
+  - EventStore 接口：save/load/clear/count（鸭子类型，不耦合具体存储后端）
+  - InMemoryEventStore 内置实现：环形缓冲 + 深拷贝隔离 + maxSize 容量管理
+  - Channel 委托：eventPersistence 配置（enabled/store/maxSize/onError）+ replay.eventStore 快捷注入（完整控制优先）
+  - 错误策略：throw（BridgeError）/log（默认）/ignore；异步存储 rejection 按策略处理不阻塞 publish
+  - Channel API：isPersistenceEnabled/loadPersistedEvents/clearPersistedEvents/countPersistedEvents（存储失败静默回退）
+  - 录制门控扩展：replay.enabled 或 eventPersistence 激活任一即录制（审计场景无需 replay）
+- **oh-bridge 事件过滤链（FilterChain）**
+  - FilterFn 类型：`(payload, event) => boolean | Promise<boolean>`，只读判定放行/拒绝（区别于中间件的转换语义）
+  - Channel API：addFilter/removeFilter/getFilters/setFilterEnabled/clearFilters + 同名覆盖保留优先级与统计
+  - 管道集成：中间件转换后、录制/分发前执行；拒绝短路（不录制不分发不持久化）
+  - 安全侧错误处理：过滤函数抛错视为拒绝（防越权扩散）
+  - 统计追踪：executedCount/rejectedCount 供诊断
+  - 异步管道路由：配置过滤链后 publish 走异步管道；无管道保持 v0.2.x 同步快速路径
 
 #### Changed
-- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件、inject.md 补充懒加载、persist.md 补充插件系统（管道阶段图 + 5 内置插件 + Persistor 集成规则）
-- SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware` 配置
+- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载、persist.md 补充插件系统
+- SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware`/`eventPersistence`/`filters` 配置
 - StoreDefinition 新增 `history` 配置；Provider 新增 `isAsync` 标记
 - oh-state PersistConfig 新增 `delay`/`plugins`/`persistor` 字段；oh-persist PersistConfig 新增 `plugins` 字段
+- BridgeErrorCode 新增 `PERSIST_FAILED` 枚举值
 
 #### Fixed
 - oh-bridge handleError 双重调用（errorHandler='throw' 时 BridgeError 被外层 catch 重复处理 → onError 重复上报）
-- oh-persist 版本迁移永不触发缺陷（persist 未写版本标记 → 伴生键元数据 `<key>:__meta__` 方案，状态数据纯净，旧数据向后兼容）
+- oh-persist 版本迁移永不触发缺陷（persist 未写版本标记 → 伴生键元数据 `{key}:__meta__` 方案，状态数据纯净，旧数据向后兼容）
 - oh-state HistoryManager push 栈语义（旧实现把新状态推入 past 导致 undo 弹回自身 → 改为旧 present 入 past + 清空 future）
 - oh-state store.ts persist/load 占位实现替换为真实委托逻辑（persistor 注入路径 + 内置简化路径双轨）
+- **oh-bridge publish 双重录制缺陷**（!hasPipeline + with-listener + replay.enabled 时 recordEvent 在早退块与同步路径各执行一次 → 移除同步路径重复录制，早退块统一录制）
+- **oh-bridge eventPersistence 独立录制门控缺口**（recordEvent 仅由 replay.enabled 门控 → 审计场景无 replay 时持久化不触发；扩展为 replay.enabled || isPersistenceEnabled()）
 
 #### Metrics
-- Unit tests: **540 tests / 19 suites 全部通过**（新增插件系统 79：PluginManager 32 + 内置插件 31 + Persistor 集成 16；Store 委托 +10）
+- Unit tests: **588 tests / 20 suites 全部通过**（新增事件持久化+过滤链 48：InMemoryEventStore 9 + Channel 持久化委托 17 + 过滤链 22）
 - lint / type-check 全绿
 
 #### Deferred（转入后续版本）
@@ -139,14 +156,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Logger**：构造函数支持初始配置（与 Profiler/ReporterCenter API 一致）
 - **DevTools**：`registeredModules` 纳入 profiler（与四业务模块语义一致）
 - **oh-bridge**：修复 handleError 双重调用（errorHandler='throw' 时 BridgeError 被外层 catch 重复处理 → onError 重复上报 + 错误嵌套包装）
-- **oh-persist**：修复版本迁移永不触发缺陷（persist 未写版本标记 → migrateState 永远视为当前版本；改用伴生键元数据 `<key>:__meta__`，状态数据保持纯净，旧数据向后兼容）
+- **oh-persist**：修复版本迁移永不触发缺陷（persist 未写版本标记 → migrateState 永远视为当前版本；改用伴生键元数据 `{key}:__meta__`，状态数据保持纯净，旧数据向后兼容）
 - 新增边界测试套件：error-boundary-boundary（23）/ profiler-boundary（20）/ reporter-boundary（22）/ logger 构造（4）
 
 #### Integrated（四模块核心链路集成，2026-12-26）
 - 四模块配置新增 `profiler` / `onError` 可选注入点（鸭子类型，零循环依赖，不注入时行为与 v0.1.x 完全一致）：
-  - oh-inject：`resolve` 工厂计时（`resolve:<key>`）+ 工厂错误上报（预期 InjectError 不上报）
-  - oh-state：`callAction` 计时（`callAction:<name>`）+ action 错误上报（预期 StateError 不上报）
-  - oh-bridge：`publish` 调度段计时（`publish:<channel>:<event>`）+ handler 错误上报（与 errorHandler 策略并行）
+  - oh-inject：`resolve` 工厂计时（`resolve:{key}`）+ 工厂错误上报（预期 InjectError 不上报）
+  - oh-state：`callAction` 计时（`callAction:{name}`）+ action 错误上报（预期 StateError 不上报）
+  - oh-bridge：`publish` 调度段计时（`publish:{channel}:{event}`）+ handler 错误上报（与 errorHandler 策略并行）
   - oh-persist：`persist/load/clear` 计时 + 适配器意外错误上报（预期 PersistError 不上报）
 - 集成测试：oh-inject +9 / oh-state +8 / oh-bridge +7 / oh-persist +9
 

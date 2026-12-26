@@ -8,6 +8,11 @@ import type {
   Middleware,
   MiddlewareContext,
   MiddlewareEntry,
+  EventStore,
+  EventPersistenceConfig,
+  FilterFn,
+  FilterChainEntry,
+  FilterChainResult,
 } from './types';
 import { BridgeError, BridgeErrorCode } from './types';
 import { Logger } from '../../oh-core/src';
@@ -31,9 +36,9 @@ interface ListenerWrapper<T extends EventPayload = EventPayload> {
  */
 export class Channel<TEvents extends Record<string, EventPayload> = Record<string, EventPayload>> {
   private listeners: Map<string, ListenerWrapper<any>[]> = new Map();
-  // profiler/onError/replay/middleware 为可选注入（Required 仅约束原有三字段），保留 undefined 语义
+  // profiler/onError/replay/middleware/eventPersistence/filters 为可选注入（Required 仅约束原有三字段），保留 undefined 语义
   private config: Required<Pick<ChannelConfig, 'debug' | 'maxListeners' | 'errorHandler'>> &
-    Pick<ChannelConfig, 'profiler' | 'onError' | 'replay' | 'middleware'>;
+    Pick<ChannelConfig, 'profiler' | 'onError' | 'replay' | 'middleware' | 'eventPersistence' | 'filters'>;
   private listenerIdCounter: number = 0;
   // 事件录制缓冲（replay.enabled 时启用；环形丢弃最旧）
   private recordedEvents: RecordedEvent[] = [];
@@ -41,6 +46,8 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
   private recordSequence: number = 0;
   // 中间件注册表（按 priority 升序执行；同名覆盖）
   private middlewareEntries: MiddlewareEntry<any>[] = [];
+  // 过滤链注册表（按 priority 升序执行；同名覆盖；准入控制）
+  private filterChainEntries: FilterChainEntry<any>[] = [];
   private stats: {
     publishCount: number;
     subscribeCount: number;
@@ -65,12 +72,21 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
       onError: config.onError,
       replay: config.replay,
       middleware: config.middleware,
+      eventPersistence: config.eventPersistence,
+      filters: config.filters,
     };
     
     // 中间件初始注册（config.middleware 列表）
     if (config.middleware && config.middleware.length > 0) {
       for (const entry of config.middleware) {
         this.useMiddleware(entry.name, entry.fn, entry.priority ?? 0);
+      }
+    }
+    
+    // 过滤链初始注册（config.filters 列表）
+    if (config.filters && config.filters.length > 0) {
+      for (const entry of config.filters) {
+        this.addFilter(entry.name, entry.fn, entry.priority ?? 0, entry.enabled ?? true);
       }
     }
   }
@@ -97,11 +113,15 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
     
     const listeners = this.listeners.get(event);
     const hasMiddleware = this.middlewareEntries.length > 0;
+    const hasFilters = this.filterChainEntries.length > 0;
+    // 管道存在性：中间件或过滤链任一配置即需走异步管道（两者函数均可能异步）
+    const hasPipeline = hasMiddleware || hasFilters;
     
-    // 无监听器且无中间件：早退（零开销，与 v0.2.x 一致）；
-    // 但 replay 录制须在早退前执行，确保无监听器时发布的事件也能被后来的订阅者回放。
-    if (!hasMiddleware) {
-      if (this.config.replay?.enabled) {
+    // 无监听器且无管道：早退（零开销，与 v0.2.x 一致）；
+    // 录制须在早退前统一执行（覆盖 no-listener 与 with-listener 两种情况，避免下游重复录制），
+    // 门控：replay.enabled（回放历史）或 eventPersistence 激活（审计持久化）任一即可。
+    if (!hasPipeline) {
+      if (this.config.replay?.enabled || this.isPersistenceEnabled()) {
         this.recordEvent(event, payload);
       }
       if (!listeners || listeners.length === 0) {
@@ -112,12 +132,12 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
       }
     }
     
-    // 管道执行体：中间件转换 → 录制（转换后的载荷）→ 分发监听器
+    // 管道执行体：中间件转换 → 过滤链准入 → 录制（转换后的载荷）→ 分发监听器
     const pipe = async (): Promise<void> => {
       // 1. 中间件管道（无中间件时 runMiddlewarePipe 快速路径返回原 ctx）
       const ctx = await this.runMiddlewarePipe(event, payload);
       
-      // 2. 短路：中间件设置 stopped → 跳过录制与分发
+      // 2. 短路：中间件设置 stopped → 跳过过滤/录制与分发
       if (ctx.stopped) {
         if (this.config.debug) {
           Logger.debug('bridge', `Channel "${this.name}": Event "${event}" stopped by middleware`);
@@ -125,15 +145,23 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
         return;
       }
       
-      // 3. 事件录制（replay.enabled 时）：录制中间件转换后的载荷，
-      //    确保回放的也是转换后的数据（与监听器收到的一致）。
+      // 3. 过滤链准入（无过滤链时 runFilterChain 快速路径返回 allowed=true）：
+      //    对中间件转换后的载荷判定放行/拒绝；拒绝则跳过录制与分发（事件被丢弃，
+      //    不进入回放历史——被拒绝的事件未到达任何监听器）。
+      const filterResult = await this.runFilterChain(event, ctx.payload);
+      if (!filterResult.allowed) {
+        return; // 拒绝日志已在 runFilterChain 内按 debug 级别记录
+      }
+      
+      // 4. 事件录制：录制中间件转换后的载荷（确保回放/持久化的是监听器实际收到的数据）。
+      //    门控：replay.enabled（回放历史）或 eventPersistence 激活（审计持久化）任一即可。
       //    深拷贝载荷隔离后续变更；环形缓冲丢弃最旧。
-      //    注意：有中间件时，即使无监听器也需录制（管道已执行转换，语义一致）。
-      if (this.config.replay?.enabled) {
+      //    注意：有管道时，即使无监听器也需录制（管道已执行转换，语义一致）。
+      if (this.config.replay?.enabled || this.isPersistenceEnabled()) {
         this.recordEvent(event, ctx.payload);
       }
       
-      // 4. 分发监听器（中间件可能转换了 payload，使用 ctx.payload）
+      // 5. 分发监听器（中间件可能转换了 payload，使用 ctx.payload）
       const currentListeners = this.listeners.get(event);
       if (!currentListeners || currentListeners.length === 0) return;
       
@@ -191,13 +219,12 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
       }
     };
 
-    // 同步快速路径：无中间件（或中间件全部同步）时避免引入微任务延迟。
-    // 检测方式：无中间件直接同步分发；有中间件时统一走异步管道（中间件可能异步）。
-    if (!hasMiddleware) {
-      // 无中间件：保持 v0.2.x 同步语义（录制 + 分发均在当前调用栈）
-      if (this.config.replay?.enabled) {
-        this.recordEvent(event, payload);
-      }
+    // 路径选择：无管道（中间件与过滤链均未配置）→ 同步快速路径（零开销，v0.2.x 语义）；
+    // 有管道 → 异步管道（中间件/过滤函数可能异步转换/拒绝）。
+    if (!hasPipeline) {
+      // 无中间件且无过滤链：保持 v0.2.x 同步语义（分发在当前调用栈）。
+      // 录制已在上方早退块统一执行（覆盖 no-listener 与 with-listener 两种情况），
+      // 此处不再重复录制，避免双重记录。
       const dispatch = (): void => {
         const sortedListeners = [...(listeners ?? [])].sort((a, b) => 
           a.options.priority - b.options.priority
@@ -233,7 +260,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
         dispatch();
       }
     } else {
-      // 有中间件：统一走异步管道（中间件可能异步转换/短路）
+      // 有管道（中间件或过滤链）：统一走异步管道（函数可能异步转换/短路/拒绝）
       pipe().catch(error => this.handleError(error, event));
     }
     
@@ -493,16 +520,95 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
       snapshot = { ...payload };
     }
 
-    this.recordedEvents.push({
+    const recorded: RecordedEvent = {
       event,
       payload: snapshot,
       timestamp: Date.now(),
       sequence: ++this.recordSequence,
-    });
+    };
 
-    // 环形缓冲：超限丢弃最旧
-    while (this.recordedEvents.length > maxSize) {
-      this.recordedEvents.shift();
+    // 1. 内存缓冲（replay.enabled 时）
+    if (this.config.replay?.enabled) {
+      this.recordedEvents.push(recorded);
+      // 环形缓冲：超限丢弃最旧
+      while (this.recordedEvents.length > maxSize) {
+        this.recordedEvents.shift();
+      }
+    }
+
+    // 2. 外部持久化存储（eventPersistence.enabled 或 replay.eventStore 注入时）
+    //    EventPersistenceConfig 优先于 ReplayConfig.eventStore（完整控制 > 快捷注入）
+    const store = this.resolveEventStore();
+    if (store) {
+      this.persistToStore(store, recorded);
+    }
+  }
+
+  /**
+   * 解析事件持久化存储实例（内部方法）
+   *
+   * 优先级：eventPersistence.store > replay.eventStore。
+   * 未启用持久化（两者均未配置且 eventPersistence.enabled=false）时返回 undefined。
+   *
+   * @returns EventStore 实例或 undefined
+   */
+  private resolveEventStore(): EventStore | undefined {
+    const persistence = this.config.eventPersistence;
+    // eventPersistence.enabled=true 且 store 存在：使用完整配置
+    if (persistence?.enabled && persistence.store) {
+      return persistence.store;
+    }
+    // replay.eventStore 快捷注入（未配置 eventPersistence 时生效）
+    if (!persistence && this.config.replay?.eventStore) {
+      return this.config.replay.eventStore;
+    }
+    return undefined;
+  }
+
+  /**
+   * 持久化事件到外部存储（内部方法，容错处理）
+   *
+   * 错误策略遵循 eventPersistence.onError（默认 'log'）：
+   * - throw: 抛出 BridgeError（调用方感知）
+   * - log: 记录日志（不中断 publish）
+   * - ignore: 静默忽略
+   *
+   * 异步存储（返回 Promise）：fire-and-forget，错误按策略处理但不阻塞 publish。
+   *
+   * @param store - 持久化存储实例
+   * @param event - 待持久化的事件条目
+   */
+  private persistToStore(store: EventStore, event: RecordedEvent): void {
+    const onError = this.config.eventPersistence?.onError ?? 'log';
+
+    const handleError = (error: unknown): void => {
+      const message = error instanceof Error ? error.message : String(error);
+      switch (onError) {
+        case 'throw':
+          throw new BridgeError(
+            `Event persistence failed for channel "${this.name}": ${message}`,
+            BridgeErrorCode.PERSIST_FAILED,
+            this.name,
+            event.event
+          );
+        case 'log':
+          Logger.error('bridge', `Channel "${this.name}": Event persistence failed for "${event.event}":`, error);
+          break;
+        case 'ignore':
+        default:
+          // 静默忽略
+          break;
+      }
+    };
+
+    try {
+      const result = store.save(event);
+      // 异步存储：fire-and-forget，错误按策略处理
+      if (result instanceof Promise) {
+        result.catch(handleError);
+      }
+    } catch (error) {
+      handleError(error);
     }
   }
 
@@ -536,6 +642,85 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
    */
   isReplayEnabled(): boolean {
     return this.config.replay?.enabled ?? false;
+  }
+
+  // ========== 事件持久化 API ==========
+
+  /**
+   * 是否已启用事件持久化
+   *
+   * eventPersistence.enabled=true 或 replay.eventStore 注入时返回 true。
+   */
+  isPersistenceEnabled(): boolean {
+    return this.resolveEventStore() !== undefined;
+  }
+
+  /**
+   * 从持久化存储加载历史事件（异步，跨重启恢复场景）
+   *
+   * 与 getRecordedEvents（内存缓冲）互补：本方法读取外部存储
+   * （preferences/文件/数据库），用于应用重启后恢复历史事件。
+   *
+   * @param limit - 仅返回最近 N 条（不传返回全部）
+   * @returns 事件条目数组；未启用持久化时返回空数组
+   *
+   * @example
+   * ```typescript
+   * // 应用重启后恢复最近 100 条事件
+   * const events = await channel.loadPersistedEvents(100);
+   * events.forEach((e) => channel.publish(e.event, e.payload));
+   * ```
+   */
+  async loadPersistedEvents(limit?: number): Promise<RecordedEvent[]> {
+    const store = this.resolveEventStore();
+    if (!store) return [];
+    try {
+      return await store.load(limit);
+    } catch {
+      // 存储读取失败：返回空数组（不中断调用方）
+      return [];
+    }
+  }
+
+  /**
+   * 清除持久化存储中的事件（异步）
+   *
+   * 同时清除内存缓冲（getRecordedEvents 数据源）与外部存储。
+   *
+   * @example
+   * ```typescript
+   * await channel.clearPersistedEvents(); // 清空所有持久化事件
+   * ```
+   */
+  async clearPersistedEvents(): Promise<void> {
+    // 清除内存缓冲
+    this.recordedEvents = [];
+    // 清除外部存储
+    const store = this.resolveEventStore();
+    if (!store) return;
+    try {
+      const result = store.clear();
+      if (result instanceof Promise) {
+        await result;
+      }
+    } catch {
+      // 存储清除失败：静默（内存缓冲已清除）
+    }
+  }
+
+  /**
+   * 查询持久化存储的事件数量（异步，可选能力）
+   *
+   * @returns 事件数量；存储未实现 count 能力或未启用持久化时返回 undefined
+   */
+  async countPersistedEvents(): Promise<number | undefined> {
+    const store = this.resolveEventStore();
+    if (!store?.count) return undefined;
+    try {
+      return await store.count();
+    } catch {
+      return undefined;
+    }
   }
 
   // ========== 事件中间件 API ==========
@@ -607,6 +792,159 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
    */
   clearMiddleware(): void {
     this.middlewareEntries = [];
+  }
+
+  // ========== 事件过滤链 API ==========
+
+  /**
+   * 注册过滤函数（同名覆盖，保留原优先级与统计）
+   *
+   * 过滤函数在 publish 时按 priority 升序执行（中间件管道之后、监听器分发之前），
+   * 只读 payload 判定放行/拒绝，面向准入控制（权限/租户/黑名单）。
+   * 任一过滤函数返回 false 则拒绝该事件（短路后续过滤与所有监听器）。
+   *
+   * @param name - 过滤器名称（唯一标识）
+   * @param fn - 过滤函数（返回 boolean 或 Promise<boolean>）
+   * @param priority - 优先级（默认 0，数值越小越先执行）
+   * @param enabled - 是否启用（默认 true）
+   * @returns 注销函数
+   *
+   * @example
+   * ```typescript
+   * const off = channel.addFilter('tenant', (payload) => payload.tenantId === myTenant);
+   * // 后续注销
+   * off();
+   * ```
+   */
+  addFilter(name: string, fn: FilterFn<TEvents[keyof TEvents]>, priority: number = 0, enabled: boolean = true): () => void {
+    const existing = this.filterChainEntries.find((f) => f.name === name);
+    const entry: FilterChainEntry<any> = {
+      name,
+      fn,
+      priority: existing ? existing.priority : priority, // 同名覆盖保留原优先级
+      enabled: existing ? existing.enabled : enabled,
+      registeredAt: Date.now(),
+      executedCount: existing ? existing.executedCount : 0, // 保留统计
+      rejectedCount: existing ? existing.rejectedCount : 0,
+    };
+
+    if (existing) {
+      // 同名覆盖：原位替换（保持排序稳定）
+      const idx = this.filterChainEntries.indexOf(existing);
+      this.filterChainEntries[idx] = entry;
+    } else {
+      this.filterChainEntries.push(entry);
+      // 按 priority 升序排序（稳定：同优先级保持注册顺序）
+      this.filterChainEntries.sort((a, b) => a.priority - b.priority);
+    }
+
+    return () => this.removeFilter(name);
+  }
+
+  /**
+   * 注销过滤函数
+   *
+   * @param name - 过滤器名称
+   * @returns 是否注销成功
+   */
+  removeFilter(name: string): boolean {
+    const idx = this.filterChainEntries.findIndex((f) => f.name === name);
+    if (idx === -1) return false;
+    this.filterChainEntries.splice(idx, 1);
+    return true;
+  }
+
+  /**
+   * 获取已注册过滤函数列表（按执行顺序，含统计）
+   */
+  getFilters(): Array<{ name: string; priority: number; enabled: boolean; executedCount: number; rejectedCount: number }> {
+    return this.filterChainEntries.map((f) => ({
+      name: f.name,
+      priority: f.priority,
+      enabled: f.enabled,
+      executedCount: f.executedCount,
+      rejectedCount: f.rejectedCount,
+    }));
+  }
+
+  /**
+   * 启用/禁用单个过滤函数
+   */
+  setFilterEnabled(name: string, enabled: boolean): void {
+    const entry = this.filterChainEntries.find((f) => f.name === name);
+    if (entry) {
+      entry.enabled = enabled;
+    }
+  }
+
+  /**
+   * 清除所有过滤函数
+   */
+  clearFilters(): void {
+    this.filterChainEntries = [];
+  }
+
+  /**
+   * 执行过滤链（内部方法，publish 在中间件管道后、监听器分发前调用）
+   *
+   * 按 priority 顺序执行；任一过滤函数返回 false 则拒绝（短路后续过滤与所有监听器）。
+   * 异步过滤函数暂停链直至 resolve（顺序语义保证）。
+   * 过滤函数抛错视为拒绝（安全侧：不确定时不放行，防越权扩散）。
+   *
+   * @param event - 事件名称
+   * @param payload - 事件载荷（只读，过滤函数不可转换）
+   * @returns 过滤链结果（allowed/rejectedBy/appliedFilters/duration）
+   */
+  private async runFilterChain(event: string, payload: EventPayload): Promise<FilterChainResult> {
+    const startTime = Date.now();
+    const appliedFilters: string[] = [];
+
+    // 无过滤链：快速放行（零开销，与 v0.2.x 一致）
+    if (this.filterChainEntries.length === 0) {
+      return { allowed: true, appliedFilters, duration: Date.now() - startTime };
+    }
+
+    // 快照过滤列表（链执行期间的注册/注销不影响本次）
+    const snapshot = [...this.filterChainEntries];
+
+    for (const entry of snapshot) {
+      if (!entry.enabled) continue; // 禁用的过滤跳过
+
+      try {
+        // 异步过滤暂停链直至 resolve（保证顺序语义）
+        const passed = await entry.fn(payload, event);
+        entry.executedCount++;
+
+        if (!passed) {
+          // 拒绝：短路后续过滤，记录拒绝来源
+          entry.rejectedCount++;
+          if (this.config.debug) {
+            Logger.debug('bridge', `Channel "${this.name}": Event "${event}" rejected by filter "${entry.name}"`);
+          }
+          return {
+            allowed: false,
+            rejectedBy: entry.name,
+            appliedFilters,
+            duration: Date.now() - startTime,
+          };
+        }
+
+        appliedFilters.push(entry.name);
+      } catch (error) {
+        // 过滤函数抛错：视为拒绝（安全侧，防越权扩散）
+        entry.executedCount++;
+        entry.rejectedCount++;
+        Logger.error('bridge', `Channel "${this.name}": Filter "${entry.name}" error for event "${event}":`, error);
+        return {
+          allowed: false,
+          rejectedBy: entry.name,
+          appliedFilters,
+          duration: Date.now() - startTime,
+        };
+      }
+    }
+
+    return { allowed: true, appliedFilters, duration: Date.now() - startTime };
   }
 
   /**

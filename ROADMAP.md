@@ -100,8 +100,8 @@
 - [x] **高级事件总线（部分）**
   - [x] 事件回放（event replay）—— Channel 录制缓冲 + 新订阅者回放（filter/once 语义）
   - [x] 事件中间件—— publish 管道拦截/转换/短路（优先级排序 + 异步暂停）
-  - [ ] 事件持久化（待开始）
-  - [ ] 事件过滤链（待开始，中间件已提供基础）
+  - [x] 事件持久化—— EventStore 接口 + InMemoryEventStore + Channel 委托（错误策略/跨重启恢复）
+  - [x] 事件过滤链—— FilterChain 准入控制（优先级排序 + 拒绝短路 + 安全侧错误处理）
 
 **延期项（工具链/协议依赖）**：
 - [ ] C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 需 OpenHarmony NAPI 交叉编译工具链

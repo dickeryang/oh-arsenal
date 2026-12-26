@@ -9,6 +9,10 @@
 - [createEventBus](#createeventbus)
 - [EventBus](#eventbus)
 - [Channel](#channel)
+- [事件回放（replay）](#事件回放replay)
+- [事件中间件（middleware）](#事件中间件middleware)
+- [事件持久化（event persistence）](#事件持久化event-persistence)
+- [事件过滤链（filter chain）](#事件过滤链filter-chain)
 - [@Subscribe](#subscribe)
 - [完整示例](#完整示例)
 
@@ -674,6 +678,231 @@ const channel = bus.channel('auth', {
 - **错误处理**：中间件抛错走 handleError 策略并短路管道（防半转换状态扩散）
 - **快照执行**：管道执行期间的注册/注销不影响本次（快照中间件列表）
 - **同步快速路径**：无中间件时保持 v0.2.x 同步分发语义
+
+---
+
+## 事件持久化（event persistence）
+
+### 概述
+
+配置 `eventPersistence` 后录制的事件同步写入外部存储（preferences/文件/数据库），应用重启后可恢复历史事件。独立于 replay：未启用录制回放时也可单独启用持久化（审计日志场景）。
+
+不配置时行为与 v0.2.x 完全一致（零开销）。
+
+### 启用持久化
+
+```typescript
+import { createInMemoryEventStore } from '@oh-arsenal/bridge';
+
+// 方式 1：完整配置（推荐，含上限/错误策略）
+const channel = bus.channel('audit', {
+  eventPersistence: {
+    enabled: true,
+    store: myPreferencesEventStore,  // 自定义 EventStore 实现
+    maxSize: 5000,
+    onError: 'log',
+  },
+});
+
+// 方式 2：快捷注入（通过 replay.eventStore，无完整控制）
+const channel = bus.channel('chat', {
+  replay: { enabled: true, eventStore: myStore },
+});
+```
+
+**EventPersistenceConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `boolean` | `false` | 是否启用事件持久化 |
+| `store` | `EventStore` | — | 持久化存储实例（enabled=true 时必填） |
+| `maxSize` | `number` | `1000` | 存储侧容量上限（0 表示不限制） |
+| `onError` | `'throw' \| 'log' \| 'ignore'` | `'log'` | 持久化失败策略 |
+
+**优先级**：`eventPersistence.store` > `replay.eventStore`（完整控制优先于快捷注入）。
+
+### EventStore 接口
+
+实现者负责事件的序列化存储与查询；Channel 通过此接口委托持久化，不耦合具体存储后端。
+
+```typescript
+interface EventStore {
+  save(event: RecordedEvent): void | Promise<void>;       // 保存单个事件
+  load(limit?: number): Promise<RecordedEvent[]> | RecordedEvent[];  // 加载历史事件
+  clear(): void | Promise<void>;                          // 清除所有事件
+  count?(): number | Promise<number>;                     // 查询事件数量（可选）
+}
+```
+
+**自定义实现示例**（OpenHarmony preferences）：
+
+```typescript
+const myStore: EventStore = {
+  async save(event) {
+    await preferences.put('events', String(event.sequence), JSON.stringify(event));
+  },
+  async load(limit) {
+    const all = await preferences.getAll('events');
+    const events = all.map((s) => JSON.parse(s));
+    return limit ? events.slice(-limit) : events;
+  },
+  async clear() {
+    await preferences.clear('events');
+  },
+};
+```
+
+### 内置存储：InMemoryEventStore
+
+进程内环形缓冲存储（重启丢失，适合测试/轻量审计）：
+
+```typescript
+import { InMemoryEventStore, createInMemoryEventStore } from '@oh-arsenal/bridge';
+
+const store = createInMemoryEventStore({ maxSize: 1000 });
+store.save({ event: 'a', payload: {}, timestamp: 1, sequence: 1 });
+store.load(10);    // 最近 10 条
+store.count();     // 事件数量
+store.clear();     // 清空
+```
+
+| 方法 | 说明 |
+|------|------|
+| `save(event)` | 保存事件（深拷贝载荷隔离，环形缓冲丢弃最旧） |
+| `load(limit?)` | 加载历史事件（深拷贝副本，防外部修改） |
+| `clear()` | 清除所有事件 |
+| `count()` | 查询事件数量 |
+
+### Channel 持久化方法
+
+#### isPersistenceEnabled()
+
+是否已启用事件持久化。
+
+```typescript
+isPersistenceEnabled(): boolean
+```
+
+#### loadPersistedEvents()
+
+从持久化存储加载历史事件（异步，跨重启恢复场景）。
+
+```typescript
+async loadPersistedEvents(limit?: number): Promise<RecordedEvent[]>
+```
+
+**示例**：
+
+```typescript
+// 应用重启后恢复最近 100 条事件
+const events = await channel.loadPersistedEvents(100);
+events.forEach((e) => channel.publish(e.event, e.payload));
+```
+
+#### clearPersistedEvents()
+
+清除持久化存储中的事件（同时清除内存缓冲）。
+
+```typescript
+async clearPersistedEvents(): Promise<void>
+```
+
+#### countPersistedEvents()
+
+查询持久化存储的事件数量（存储未实现 count 能力时返回 undefined）。
+
+```typescript
+async countPersistedEvents(): Promise<number | undefined>
+```
+
+### 行为说明
+
+- **录制门控**：`replay.enabled` 或 `eventPersistence` 激活任一即触发录制（审计场景无需 replay）
+- **统一录制点**：无管道路径在早退块统一录制（覆盖 no-listener 与 with-listener，避免重复录制）
+- **转换后载荷**：有中间件时录制转换后的载荷（与监听器收到的一致）
+- **短路/拒绝不录制**：中间件 stopped 或过滤链拒绝的事件不录制（未到达监听器）
+- **错误策略**：`onError` 控制持久化失败行为（throw 抛出 BridgeError / log 记录 / ignore 静默）；异步存储 rejection 按策略处理但不阻塞 publish
+- **存储容错**：`loadPersistedEvents`/`clearPersistedEvents`/`countPersistedEvents` 存储操作失败静默回退（不中断调用方）
+
+---
+
+## 事件过滤链（filter chain）
+
+### 概述
+
+过滤函数在 publish 时按优先级顺序执行（中间件管道之后、监听器分发之前），只读 payload 判定放行/拒绝，面向准入控制（权限/租户/黑名单）。任一过滤函数返回 false 则拒绝该事件（短路后续过滤与所有监听器）。
+
+与中间件的区别：中间件可转换 payload、面向管道编排；过滤函数只读判定、面向准入控制。
+
+不配置时行为与 v0.2.x 完全一致（零开销）。
+
+### 注册过滤函数
+
+```typescript
+// 租户隔离：仅放行本租户事件
+channel.addFilter('tenant', (payload) => payload.tenantId === myTenantId);
+
+// 权限控制：仅管理员事件放行
+channel.addFilter('admin-only', (payload) => payload.role === 'admin');
+
+// 构造时初始注册
+const channel = bus.channel('orders', {
+  filters: [
+    { name: 'tenant', fn: (p) => p.tenantId === myTenant, priority: 0 },
+    { name: 'valid', fn: (p) => p.amount > 0, priority: 1 },
+  ],
+});
+```
+
+### FilterFn 类型
+
+```typescript
+type FilterFn<T> = (payload: T, event: string) => boolean | Promise<boolean>;
+```
+
+- 返回 `true`：放行
+- 返回 `false`：拒绝（短路后续过滤与所有监听器）
+- 返回 `Promise<boolean>`：异步过滤（暂停链直至 resolve）
+- **抛错视为拒绝**（安全侧：不确定时不放行，防越权扩散）
+
+### Channel 过滤链方法
+
+#### addFilter()
+
+注册过滤函数（同名覆盖，保留原优先级与统计）。
+
+```typescript
+addFilter(name: string, fn: FilterFn, priority?: number, enabled?: boolean): () => void
+```
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `name` | `string` | 必填 | 过滤器名称（唯一标识） |
+| `fn` | `FilterFn` | 必填 | 过滤函数 |
+| `priority` | `number` | `0` | 优先级（数值越小越先执行） |
+| `enabled` | `boolean` | `true` | 是否启用 |
+
+**返回值**：注销函数
+
+#### removeFilter() / getFilters() / setFilterEnabled() / clearFilters()
+
+```typescript
+removeFilter(name: string): boolean                    // 注销过滤函数
+getFilters(): Array<{ name, priority, enabled, executedCount, rejectedCount }>  // 列表（含统计）
+setFilterEnabled(name: string, enabled: boolean): void // 启用/禁用单个过滤
+clearFilters(): void                                   // 清除所有过滤
+```
+
+### 行为说明
+
+- **优先级排序**：过滤函数按 priority 升序执行（数值越小越先）；同优先级保持注册顺序
+- **短路语义**：任一过滤返回 false 拒绝该事件，短路后续过滤与所有监听器
+- **拒绝不录制**：被拒绝的事件不进入回放历史、不持久化（未到达任何监听器）
+- **异步暂停**：异步过滤函数（返回 `Promise<boolean>`）暂停链直至 resolve
+- **抛错拒绝**：过滤函数抛错视为拒绝（安全侧），记录 error 日志
+- **统计追踪**：`executedCount`（执行次数）/ `rejectedCount`（拒绝次数）供诊断
+- **中间件交互**：过滤链基于中间件转换后的 payload 判定（中间件先执行）
+- **异步管道路由**：配置过滤链后 publish 路由到异步管道（过滤函数可能异步）；无过滤链且无中间件时保持同步快速路径
 
 ---
 

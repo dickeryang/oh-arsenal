@@ -41,6 +41,9 @@
 export { EventBus, createEventBus } from './event-bus';
 export { Channel } from './channel';
 
+// 导出事件存储
+export { InMemoryEventStore, createInMemoryEventStore } from './event-store';
+
 // 导出装饰器
 export { Subscribe, unsubscribeAll, getSubscriptionCount } from './decorators';
 
@@ -55,6 +58,11 @@ export type {
   EventBusStats,
   RecordedEvent,
   ReplayConfig,
+  EventStore,
+  EventPersistenceConfig,
+  FilterFn,
+  FilterChainEntry,
+  FilterChainResult,
   Middleware,
   MiddlewareContext,
   MiddlewareEntry,
