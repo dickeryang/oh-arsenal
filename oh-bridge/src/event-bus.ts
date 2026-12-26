@@ -1,5 +1,6 @@
 import { Channel } from './channel';
 import type { ChannelConfig, EventBusStats, EventPayload } from './types';
+import { Logger } from '../../oh-core/src';
 
 /**
  * EventBus 实现
@@ -53,7 +54,7 @@ export class EventBus {
     this.channels.set(name, channel);
     
     if (this.config.debug) {
-      console.log(`[OH-Arsenal] EventBus: Created channel "${name}"`);
+      Logger.debug('bridge', `EventBus: Created channel "${name}"`);
     }
     
     return channel;
@@ -92,7 +93,7 @@ export class EventBus {
     this.channels.delete(name);
     
     if (this.config.debug) {
-      console.log(`[OH-Arsenal] EventBus: Removed channel "${name}"`);
+      Logger.debug('bridge', `EventBus: Removed channel "${name}"`);
     }
     
     return true;
@@ -115,7 +116,7 @@ export class EventBus {
     this.channels.clear();
     
     if (this.config.debug) {
-      console.log('[OH-Arsenal] EventBus: Cleared all channels');
+      Logger.debug('bridge', 'EventBus: Cleared all channels');
     }
   }
   

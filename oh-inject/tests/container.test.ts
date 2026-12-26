@@ -1,5 +1,6 @@
 import { Container } from '../src/container';
 import { InjectError, InjectErrorCode } from '../src/types';
+import { Logger, LogLevel } from '../../oh-core/src';
 
 /**
  * OH-Arsenal Container 单元测试
@@ -207,15 +208,20 @@ describe('Container', () => {
   
   describe('debug mode', () => {
     it('should log when debug mode is enabled', () => {
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
-      
+      // Logger 迁移后 debug 级日志走 console.debug，需显式调低级别
+      const prevLevel = Logger.getLevel();
+      Logger.setLevel(LogLevel.debug);
+
+      const consoleSpy = jest.spyOn(console, 'debug').mockImplementation();
+
       const debugContainer = new Container({ enableDebug: true });
       debugContainer.register('database', () => new MockDatabase());
       debugContainer.resolve('database');
-      
+
       expect(consoleSpy).toHaveBeenCalled();
-      
+
       consoleSpy.mockRestore();
+      Logger.setLevel(prevLevel);
       debugContainer.clear();
     });
   });

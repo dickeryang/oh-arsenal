@@ -13,6 +13,6 @@
     "noEmit": true,
     "types": ["jest", "node"]
   },
-  "include": ["oh-inject/**/*", "oh-state/**/*", "oh-bridge/**/*", "oh-persist/**/*"],
+  "include": ["oh-inject/**/*", "oh-state/**/*", "oh-bridge/**/*", "oh-persist/**/*", "oh-core/**/*", "oh-devtools/**/*"],
   "exclude": ["node_modules", "dist", ".local-docs"]
 }

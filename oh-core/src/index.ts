@@ -1,0 +1,49 @@
+/**
+ * OH-Arsenal 核心模块
+ *
+ * 提供跨模块统一的错误边界、分级日志与诊断能力
+ *
+ * @packageDocumentation
+ *
+ * @example
+ * ```typescript
+ * import { createErrorBoundary, Logger, LogLevel } from '@oh-arsenal/core';
+ *
+ * // 错误边界：捕获 + 恢复 + 上报
+ * const boundary = createErrorBoundary({
+ *   module: 'state',
+ *   recovery: (err, ctx) => true,
+ *   reporter: (report) => console.warn('error report:', report.code),
+ * });
+ * boundary.guard(() => store.callAction('risky'), { operation: 'callAction:risky' });
+ *
+ * // 分级日志
+ * Logger.configure({ level: LogLevel.debug });
+ * Logger.scope('state').debug('Store created');
+ * ```
+ */
+
+// 导出错误边界
+export { ErrorBoundary, createErrorBoundary, CodedError } from './error-boundary';
+
+// 导出日志器
+export { Logger, LoggerImpl } from './logger';
+
+// 导出类型定义
+export type {
+  ErrorContext,
+  ErrorReport,
+  ErrorRecord,
+  ErrorModule,
+  RecoveryStrategy,
+  ErrorReporter,
+  ErrorBoundaryConfig,
+  LoggerConfig,
+  LogEntry,
+} from './types';
+
+// 导出枚举
+export { CoreErrorCode, LogLevel } from './types';
+
+// 导出版本信息
+export const VERSION = '0.2.0';

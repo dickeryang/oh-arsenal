@@ -2,6 +2,7 @@ import type { PersistConfig, PersistAdapter, Serializer, PersistStats, Migration
 import { PersistError, PersistErrorCode } from './types';
 import { createSerializer } from './serializer';
 import { createAdapter } from './adapter';
+import { Logger } from '../../oh-core/src';
 
 /**
  * Persistor 实现
@@ -234,7 +235,7 @@ export class Persistor {
     // 设置新的定时器
     this.timer = setTimeout(() => {
       this.persist(state, true).catch(error => {
-        console.error('[OH-Arsenal] Delayed persist failed:', error);
+        Logger.error('persist', 'Delayed persist failed:', error);
       });
     }, this.config.delay);
   }

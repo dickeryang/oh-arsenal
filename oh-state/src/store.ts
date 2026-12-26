@@ -1,6 +1,7 @@
 import type { StoreDefinition, Store, PersistConfig, SubscribeOptions } from './types';
 import { StateError, StateErrorCode } from './types';
 import { ReactiveState } from './reactive';
+import { Logger } from '../../oh-core/src';
 
 /**
  * Store 实现
@@ -93,7 +94,7 @@ export class StoreImpl<S extends object> implements Store<S> {
     try {
       // TODO: 接入真实持久化适配器时，使用 this.getPersistState() 获取待持久化状态并写入
       // 当前为占位实现，仅输出日志
-      console.log(`[OH-Arsenal] Persisting store: ${this.name}`);
+      Logger.info('state', `Persisting store: ${this.name}`);
     } catch (error) {
       throw new StateError(
         `Persist failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -116,9 +117,9 @@ export class StoreImpl<S extends object> implements Store<S> {
     }
     
     try {
-      // 这里应该调用实际的持久化适配器
-      // 简化起见，先留空
-      console.log(`[OH-Arsenal] Loading store: ${this.name}`);
+      // TODO: 接入真实持久化适配器时从此处读取已保存状态
+      // 当前为占位实现，仅输出日志
+      Logger.info('state', `Loading store: ${this.name}`);
     } catch (error) {
       throw new StateError(
         `Load failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -138,7 +139,7 @@ export class StoreImpl<S extends object> implements Store<S> {
     
     try {
       // 这里应该调用实际的持久化适配器
-      console.log(`[OH-Arsenal] Clearing persisted store: ${this.name}`);
+      Logger.info('state', `Clearing persisted store: ${this.name}`);
     } catch (error) {
       // 静默失败
     }
@@ -228,7 +229,7 @@ export class StoreImpl<S extends object> implements Store<S> {
         try {
           callback(state);
         } catch (error) {
-          console.error('[OH-Arsenal] Subscriber error:', error);
+          Logger.error('state', 'Subscriber error:', error);
         }
       });
     };

@@ -3,6 +3,7 @@
  * 
  * 使用 Proxy 实现依赖追踪和自动更新通知
  */
+import { Logger } from '../../oh-core/src';
 
 /**
  * 依赖追踪器
@@ -23,7 +24,7 @@ class DependencyTracker {
     try {
       effect();
     } catch (error) {
-      console.error('[OH-Arsenal] Effect error during initial run:', error);
+      Logger.error('state', 'Effect error during initial run:', error);
     }
   }
   
@@ -68,7 +69,7 @@ class DependencyTracker {
         try {
           effect();
         } catch (error) {
-          console.error('[OH-Arsenal] Effect error during notify:', error);
+          Logger.error('state', 'Effect error during notify:', error);
         }
       });
     });
@@ -180,7 +181,7 @@ export class ReactiveState<T extends object> {
       try {
         listener(prop);
       } catch (error) {
-        console.error('[OH-Arsenal] Change listener error:', error);
+        Logger.error('state', 'Change listener error:', error);
       }
     });
   }

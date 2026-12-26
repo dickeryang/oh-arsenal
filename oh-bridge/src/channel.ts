@@ -6,6 +6,7 @@ import type {
   ChannelConfig 
 } from './types';
 import { BridgeError, BridgeErrorCode } from './types';
+import { Logger } from '../../oh-core/src';
 
 /**
  * 事件监听器包装器
@@ -71,7 +72,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
     const listeners = this.listeners.get(event);
     if (!listeners || listeners.length === 0) {
       if (this.config.debug) {
-        console.log(`[OH-Arsenal] Channel "${this.name}": No listeners for event "${event}"`);
+        Logger.debug('bridge', `Channel "${this.name}": No listeners for event "${event}"`);
       }
       return;
     }
@@ -113,7 +114,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
     this.stats.totalDuration += Date.now() - startTime;
     
     if (this.config.debug) {
-      console.log(`[OH-Arsenal] Channel "${this.name}": Published "${event}" to ${sortedListeners.length} listeners`);
+      Logger.debug('bridge', `Channel "${this.name}": Published "${event}" to ${sortedListeners.length} listeners`);
     }
   }
   
@@ -170,7 +171,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
     this.stats.subscribeCount++;
     
     if (this.config.debug) {
-      console.log(`[OH-Arsenal] Channel "${this.name}": Subscribed to "${event}" (${wrapper.id})`);
+      Logger.debug('bridge', `Channel "${this.name}": Subscribed to "${event}" (${wrapper.id})`);
     }
     
     // 返回取消订阅函数
@@ -209,7 +210,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
     }
     
     if (this.config.debug) {
-      console.log(`[OH-Arsenal] Channel "${this.name}": Unsubscribed from "${event}"`);
+      Logger.debug('bridge', `Channel "${this.name}": Unsubscribed from "${event}"`);
     }
   }
   
@@ -263,7 +264,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
     this.listeners.clear();
     
     if (this.config.debug) {
-      console.log(`[OH-Arsenal] Channel "${this.name}": Cleared all listeners`);
+      Logger.debug('bridge', `Channel "${this.name}": Cleared all listeners`);
     }
   }
   
@@ -297,7 +298,7 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
         );
       
       case 'log':
-        console.error(`[OH-Arsenal] Channel "${this.name}": Handler error for event "${event}":`, error);
+        Logger.error('bridge', `Channel "${this.name}": Handler error for event "${event}":`, error);
         break;
       
       case 'ignore':

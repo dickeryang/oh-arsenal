@@ -1,5 +1,6 @@
 import type { Provider, Scope, ContainerStats, InjectionConfig } from './types';
 import { InjectError, InjectErrorCode } from './types';
+import { Logger } from '../../oh-core/src';
 
 /**
  * 依赖注入容器
@@ -75,7 +76,7 @@ export class Container {
     this.stats.providerCount++;
     
     if (this.config.enableDebug) {
-      console.log(`[OH-Arsenal] Registered provider: ${key} (scope: ${scope})`);
+      Logger.debug('inject', `Registered provider: ${key} (scope: ${scope})`);
     }
   }
   
@@ -121,7 +122,7 @@ export class Container {
         this.updateCacheHitRate();
         
         if (this.config.enableDebug) {
-          console.log(`[OH-Arsenal] Cache hit: ${key}`);
+          Logger.debug('inject', `Cache hit: ${key}`);
         }
         
         return this.instances.get(key) as T;
@@ -142,7 +143,7 @@ export class Container {
       }
       
       if (this.config.enableDebug) {
-        console.log(`[OH-Arsenal] Resolved provider: ${key} (${Date.now() - startTime}ms)`);
+        Logger.debug('inject', `Resolved provider: ${key} (${Date.now() - startTime}ms)`);
       }
       
       return instance as T;
@@ -220,7 +221,7 @@ export class Container {
     this.cacheHits = 0;
     
     if (this.config.enableDebug) {
-      console.log('[OH-Arsenal] Container cleared');
+      Logger.debug('inject', 'Container cleared');
     }
   }
   
