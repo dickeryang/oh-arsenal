@@ -1,0 +1,30 @@
+CHANGELOG.md
+  h_4459119a07b1c2 76-88,91,93,96,105,108
+ROADMAP.md
+  h_4459119a07b1c2 96-97
+docs/api/inject.md
+  h_4459119a07b1c2 11-12,394-619
+oh-inject/src/container.ts
+  h_4459119a07b1c2 1,39-46,84,86-88,102-103,113-217,292-293,367-373,382,385,588-589,601-603,605-613,615-618,637-643,646,648,651-654,656,661,708-764,767,770,773-850,854,857,861-864,866-870,873,877,883-889
+oh-inject/src/factory-utils.ts
+  h_4459119a07b1c2 1-184
+oh-inject/src/index.ts
+  h_4459119a07b1c2 21-31,39-40
+oh-inject/src/types.ts
+  h_4459119a07b1c2 24,26,45-69,158-241
+oh-inject/tests/container.test.ts
+  h_4459119a07b1c2 688-1071
+oh-inject/tests/factory-utils.test.ts
+  h_4459119a07b1c2 1-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "230449749fea51aaeb33b944d7f9da26ac1477da",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
