@@ -1,0 +1,56 @@
+CHANGELOG.md
+  h_4459119a07b1c2 77-92,94
+oh-bridge/src/channel.ts
+  h_4459119a07b1c2 27-29,51-52,84-115,117-127,130-132,134,140,314-323
+oh-bridge/src/types.ts
+  h_4459119a07b1c2 89-106
+oh-bridge/tests/channel.test.ts
+  h_4459119a07b1c2 271-418
+oh-core/src/logger.ts
+  h_4459119a07b1c2 29-31,33-40
+oh-core/src/profiler.ts
+  h_4459119a07b1c2 207-209,212-214,216,224-225,241,247,251,299-302,305-310
+oh-core/tests/error-boundary-boundary.test.ts
+  h_4459119a07b1c2 1-434
+oh-core/tests/logger.test.ts
+  h_4459119a07b1c2 268-317
+oh-core/tests/profiler-boundary.test.ts
+  h_4459119a07b1c2 1-357
+oh-core/tests/reporter-boundary.test.ts
+  h_4459119a07b1c2 1-428
+oh-devtools/src/devtools.ts
+  h_4459119a07b1c2 270
+oh-devtools/src/types.ts
+  h_4459119a07b1c2 11-13,15
+oh-devtools/tests/devtools.test.ts
+  h_4459119a07b1c2 582-583,586,590-602
+oh-inject/src/container.ts
+  h_4459119a07b1c2 25-27,40-41,140-146,164,169-180
+oh-inject/src/types.ts
+  h_4459119a07b1c2 51-74
+oh-inject/tests/container.test.ts
+  h_4459119a07b1c2 228-401
+oh-persist/src/persistor.ts
+  h_4459119a07b1c2 13-15,47-48,82,97-114,131-139,155-164,170-171,173,177-186,191-204,221-229,238-257,276-283,290-298
+oh-persist/src/types.ts
+  h_4459119a07b1c2 90-107
+oh-persist/tests/persistor.test.ts
+  h_4459119a07b1c2 417-632
+oh-state/src/store.ts
+  h_4459119a07b1c2 20-22,48-51,171-173,185-209
+oh-state/src/types.ts
+  h_4459119a07b1c2 30-47
+oh-state/tests/store.test.ts
+  h_4459119a07b1c2 285-472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73055d8a947c44bb42fd815e000a65b1d09ba177",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
