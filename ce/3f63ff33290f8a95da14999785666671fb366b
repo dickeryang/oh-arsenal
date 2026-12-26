@@ -1,0 +1,28 @@
+CHANGELOG.md
+  h_4459119a07b1c2 62-75,78-79,82,86,89-90,93,159,164-166
+ROADMAP.md
+  h_4459119a07b1c2 103-104
+docs/api/bridge.md
+  h_4459119a07b1c2 12-15,684-908
+oh-bridge/src/channel.ts
+  h_4459119a07b1c2 11-15,39,41,49-50,75-76,85-91,116-118,120-124,135,140,148-157,159-160,164,222-227,263,523,528,530-611,647-725,797-949
+oh-bridge/src/event-store.ts
+  h_4459119a07b1c2 1-114
+oh-bridge/src/index.ts
+  h_4459119a07b1c2 44-46,61-65
+oh-bridge/src/types.ts
+  h_4459119a07b1c2 93-193,254-311,391-434,511-515
+oh-bridge/tests/event-persistence-filter.test.ts
+  h_4459119a07b1c2 1-688
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce3f63ff33290f8a95da14999785666671fb366b",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
