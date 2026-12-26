@@ -10,7 +10,9 @@ import { Logger } from '../../oh-core/src';
  * 负责状态持久化、加载、版本迁移和策略管理
  */
 export class Persistor {
-  private config: Required<PersistConfig>;
+  // profiler/onError 为可选注入（Required 仅约束原有配置字段），保留 undefined 语义
+  private config: Required<Omit<PersistConfig, 'profiler' | 'onError'>> &
+    Pick<PersistConfig, 'profiler' | 'onError'>;
   private adapter: PersistAdapter;
   private serializer: Serializer;
   private timer?: ReturnType<typeof setTimeout>;
@@ -42,6 +44,8 @@ export class Persistor {
       encrypt: config.encrypt ?? false,
       encryptionKey: config.encryptionKey ?? '',
       compress: config.compress ?? false,
+      profiler: config.profiler,
+      onError: config.onError,
     };
     
     // 创建适配器和序列化器
@@ -75,7 +79,7 @@ export class Persistor {
       const filteredState = this.filterState(state);
       
       // 保存时不执行版本迁移：原样存储，迁移延迟到 load() 读取时执行，
-      // 这样旧版本数据可以保留到读取时再升级，避免写入即失败
+      // 这样旧版本数据可以保留到读取时再升级，避免写入即失败。
       
       // 序列化
       let serialized = this.serializer.serialize(filteredState);
@@ -90,8 +94,24 @@ export class Persistor {
         serialized = await this.incrementalPersist(serialized);
       }
       
-      // 存储
-      await this.adapter.set(this.config.key, serialized);
+      // 存储（注入 profiler 时计时：operation 格式 persist:<key>）
+      // 版本元数据伴生键（<key>:__meta__）：记录存储时版本，供 load() 判断是否需迁移。
+      // 不污染用户状态数据；旧数据无元数据时按当前版本处理（向后兼容）。
+      const writeOps: Array<() => Promise<void>> = [
+        () => this.adapter.set(this.config.key, serialized),
+        () => this.adapter.set(`${this.config.key}:__meta__`, String(this.config.version)),
+      ];
+      if (this.config.profiler) {
+        await this.config.profiler.time(`persist:${this.config.key}`, 'persist', async () => {
+          for (const op of writeOps) {
+            await op();
+          }
+        });
+      } else {
+        for (const op of writeOps) {
+          await op();
+        }
+      }
       
       // 更新统计
       const duration = this.now() - startTime;
@@ -108,6 +128,15 @@ export class Persistor {
       if (error instanceof PersistError) {
         throw error;
       }
+      // 适配器/序列化器意外错误：注入 onError 时上报（容错：上报失败不影响抛出）
+      if (this.config.onError) {
+        try {
+          const reportError = error instanceof Error ? error : new Error(String(error));
+          this.config.onError(reportError, 'persist', this.config.key);
+        } catch {
+          // 上报回调抛错：静默，不影响主流程
+        }
+      }
       throw new PersistError(
         `Persist failed: ${error instanceof Error ? error.message : String(error)}`,
         PersistErrorCode.PERSIST_FAILED,
@@ -123,23 +152,55 @@ export class Persistor {
     const startTime = this.now();
     
     try {
-      // 读取数据
-      let data = await this.adapter.get(this.config.key);
+      // 读取版本元数据伴生键（判断是否需迁移；旧数据无元数据时返回 undefined）
+      const metaKey = `${this.config.key}:__meta__`;
+      const storedVersion = await this.readStoredVersion(metaKey);
+      
+      // 读取数据（注入 profiler 时计时：operation 格式 load:<key>）
+      // adapter.get 返回 string | Uint8Array | null，保持类型推断（不收窄为 string）
+      const readData = (): Promise<string | Uint8Array | null> => this.adapter.get(this.config.key);
+      const data = this.config.profiler
+        ? await this.config.profiler.time(`load:${this.config.key}`, 'persist', readData)
+        : await readData();
       
       if (!data) {
         return null;
       }
       
-      // 解密（如果需要）
+      // 解密（如果需要）：data 可能被重新赋值，用可变变量承接
+      let currentData = data;
       if (this.config.encrypt && this.config.encryptionKey) {
-        data = await this.decrypt(data);
+        currentData = await this.decrypt(currentData);
       }
       
       // 反序列化
-      let state = this.serializer.deserialize(data);
+      let state = this.serializer.deserialize(currentData);
+      
+      // 版本迁移处理：
+      // 1. 数据内显式 __version__（旧格式数据）：直接使用，迁移后剥离标记
+      // 2. 伴生键元数据（新格式）：注入临时标记供 migrateState 判断，迁移后剥离
+      // 3. 无版本信息：migrateState 回退当前版本，不触发迁移（向后兼容）
+      const hasExplicitVersion = state !== null && typeof state === 'object' && state.__version__ !== undefined;
+      if (!hasExplicitVersion && storedVersion !== undefined && state !== null && typeof state === 'object') {
+        state.__version__ = storedVersion;
+      }
       
       // 版本迁移（如果需要）
       state = await this.migrateState(state);
+      
+      // 剥离内部版本标记：伴生键注入的标记不返回给用户（保持状态数据纯净）；
+      // 显式携带的标记保留（旧格式数据兼容，用户可能依赖它）
+      if (!hasExplicitVersion && state !== null && typeof state === 'object' && state.__version__ !== undefined) {
+        delete state.__version__;
+      }
+      
+      // 迁移后同步更新伴生键元数据（版本已升级或首次写入）
+      if (state !== null && typeof state === 'object') {
+        const finalVersion = hasExplicitVersion && state.__version__ !== undefined
+          ? state.__version__
+          : this.config.version;
+        await this.adapter.set(metaKey, String(finalVersion));
+      }
       
       // 更新统计
       const duration = this.now() - startTime;
@@ -157,11 +218,40 @@ export class Persistor {
       if (error instanceof PersistError) {
         throw error;
       }
+      // 适配器/反序列化意外错误：注入 onError 时上报（容错：上报失败不影响抛出）
+      if (this.config.onError) {
+        try {
+          const reportError = error instanceof Error ? error : new Error(String(error));
+          this.config.onError(reportError, 'load', this.config.key);
+        } catch {
+          // 上报回调抛错：静默，不影响主流程
+        }
+      }
       throw new PersistError(
         `Load failed: ${error instanceof Error ? error.message : String(error)}`,
         PersistErrorCode.LOAD_FAILED,
         this.config.key
       );
+    }
+  }
+  
+  /**
+   * 读取存储的版本元数据（伴生键）
+   *
+   * 返回 undefined 表示无元数据（旧数据或首次写入前），
+   * migrateState 将回退到当前配置版本（不触发迁移，向后兼容）。
+   * 元数据读取失败不阻断主流程（静默回退）。
+   */
+  private async readStoredVersion(metaKey: string): Promise<number | undefined> {
+    try {
+      const meta = await this.adapter.get(metaKey);
+      if (meta === null || meta === undefined) return undefined;
+      const str = typeof meta === 'string' ? meta : new TextDecoder().decode(meta);
+      const version = Number(str);
+      return Number.isFinite(version) && version > 0 ? version : undefined;
+    } catch {
+      // 元数据读取失败：静默回退（视为无元数据）
+      return undefined;
     }
   }
   
@@ -183,13 +273,29 @@ export class Persistor {
    */
   async clear(): Promise<void> {
     try {
-      await this.adapter.delete(this.config.key);
+      // 注入 profiler 时计时：operation 格式 clear:<key>
+      if (this.config.profiler) {
+        await this.config.profiler.time(`clear:${this.config.key}`, 'persist', () =>
+          this.adapter.delete(this.config.key)
+        );
+      } else {
+        await this.adapter.delete(this.config.key);
+      }
       
       // 更新统计
       this.stats.clearCount++;
       this.lastSnapshot = null;
       
     } catch (error) {
+      // 适配器意外错误：注入 onError 时上报（容错：上报失败不影响抛出）
+      if (this.config.onError) {
+        try {
+          const reportError = error instanceof Error ? error : new Error(String(error));
+          this.config.onError(reportError, 'clear', this.config.key);
+        } catch {
+          // 上报回调抛错：静默，不影响主流程
+        }
+      }
       throw new PersistError(
         `Clear failed: ${error instanceof Error ? error.message : String(error)}`,
         PersistErrorCode.CLEAR_FAILED,

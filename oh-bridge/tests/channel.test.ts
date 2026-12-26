@@ -268,4 +268,152 @@ describe('Channel', () => {
       expect(stats.eventCount).toBe(1);
     });
   });
+
+  describe('profiler 注入', () => {
+    it('should time dispatch when profiler injected', (done) => {
+      const timed: Array<{ operation: string; module: string }> = [];
+      const mockProfiler = {
+        time<T>(operation: string, module: string, fn: () => T): T {
+          timed.push({ operation, module });
+          return fn();
+        },
+      };
+
+      const profChannel = new Channel('auth', { profiler: mockProfiler });
+      profChannel.subscribe('user:login', (payload) => {
+        expect(payload.userId).toBe('123');
+        // 调度段计时已记录（handler 异步执行不影响调度计时）
+        expect(timed).toHaveLength(1);
+        expect(timed[0].operation).toBe('publish:auth:user:login');
+        expect(timed[0].module).toBe('bridge');
+        done();
+      });
+
+      profChannel.publish('user:login', { userId: '123' });
+    });
+
+    it('should not time when profiler not injected (backward compatible)', (done) => {
+      const plainChannel = new Channel('auth');
+      plainChannel.subscribe('user:login', (payload) => {
+        expect(payload.userId).toBe('123');
+        done();
+      });
+
+      // 无 profiler：正常发布，无计时调用
+      expect(() => plainChannel.publish('user:login', { userId: '123' })).not.toThrow();
+    });
+
+    it('should not time publish with no listeners', (done) => {
+      const timed: string[] = [];
+      const mockProfiler = {
+        time<T>(operation: string, _module: string, fn: () => T): T {
+          timed.push(operation);
+          return fn();
+        },
+      };
+
+      const emptyChannel = new Channel('empty', { profiler: mockProfiler });
+      // 无监听器：早退路径不计时
+      emptyChannel.publish('user:login', { userId: '123' });
+
+      expect(timed).toHaveLength(0);
+      done();
+    });
+  });
+
+  describe('onError 注入', () => {
+    it('should report handler errors via onError callback', (done) => {
+      const reported: Array<{ error: Error; event: string }> = [];
+
+      const errChannel = new Channel('auth', {
+        errorHandler: 'log',
+        onError: (error, event) => {
+          reported.push({ error, event });
+          expect(reported).toHaveLength(1);
+          expect(reported[0].event).toBe('user:login');
+          expect(reported[0].error.message).toBe('handler exploded');
+          done();
+        },
+      });
+
+      errChannel.subscribe('user:login', () => {
+        throw new Error('handler exploded');
+      });
+
+      errChannel.publish('user:login', { userId: '123' });
+    });
+
+    it('should report handler error even with errorHandler=throw strategy', (done) => {
+      const reported: string[] = [];
+
+      const throwChannel = new Channel('auth', {
+        errorHandler: 'throw',
+        onError: (_error, event) => {
+          reported.push(event);
+        },
+      });
+
+      throwChannel.subscribe('user:login', () => {
+        throw new Error('handler failed');
+      });
+
+      // onError 在 handleError 入口先上报，随后 errorHandler=throw 抛出 BridgeError
+      // （异步 handler 中抛出的 BridgeError 成为 unhandled rejection，属既有行为；
+      // 此处仅验证 onError 上报独立生效，不依赖 rejection 时序）
+      const originalHandler = throwChannel['handleError']?.bind(throwChannel);
+      void originalHandler;
+
+      throwChannel.publish('user:login', { userId: '123' });
+
+      setTimeout(() => {
+        expect(reported).toEqual(['user:login']);
+        done();
+      }, 10);
+    });
+
+    it('should not break publish when onError callback throws', (done) => {
+      const errChannel = new Channel('auth', {
+        errorHandler: 'log',
+        onError: () => {
+          throw new Error('reporter broken');
+        },
+      });
+
+      let handlerRan = false;
+      errChannel.subscribe('user:login', () => {
+        handlerRan = true;
+        throw new Error('handler failed');
+      });
+
+      // onError 抛错被静默，publish 不中断
+      expect(() => errChannel.publish('user:login', { userId: '123' })).not.toThrow();
+
+      setTimeout(() => {
+        expect(handlerRan).toBe(true);
+        done();
+      }, 10);
+    });
+
+    it('should wrap non-Error throws before reporting', (done) => {
+      const reported: Error[] = [];
+
+      const strChannel = new Channel('auth', {
+        errorHandler: 'ignore',
+        onError: (error) => {
+          reported.push(error);
+          expect(reported).toHaveLength(1);
+          expect(reported[0]).toBeInstanceOf(Error);
+          expect(reported[0].message).toBe('string failure');
+          done();
+        },
+      });
+
+      strChannel.subscribe('user:login', () => {
+        // eslint-disable-next-line no-throw-literal
+        throw 'string failure';
+      });
+
+      strChannel.publish('user:login', { userId: '123' });
+    });
+  });
 });

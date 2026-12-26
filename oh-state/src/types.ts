@@ -27,6 +27,24 @@ export interface StoreDefinition<S extends object = object> {
    * 持久化配置
    */
   persist?: PersistConfig;
+
+  /**
+   * 性能计时源（鸭子类型，避免循环依赖 oh-core 具体类）
+   *
+   * 注入后 callAction 耗时自动记录（典型用法：传入 oh-core Profiler 单例）。
+   * 不注入时行为与 v0.1.x 完全一致（零开销）。
+   */
+  profiler?: {
+    time<T>(operation: string, module: string, fn: () => T): T;
+  };
+
+  /**
+   * 错误上报函数（鸭子类型）
+   *
+   * 注入后 action 执行失败自动上报（典型用法：接入 oh-core ReporterCenter）。
+   * StateError（action 未找到等预期错误）不上报。
+   */
+  onError?: (error: Error, actionName: string) => void;
 }
 
 /**

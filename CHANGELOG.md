@@ -74,10 +74,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ReporterCenter reporterName 历史过滤误含 skipped → 仅匹配实际处理
 - store.ts persist/load 方法日志错位（编辑冲突导致）
 
+#### Hardened（健壮性审查，2026-12-26）
+- **Profiler**：duration 有效性校验（NaN/Infinity/负值钳制为 0，防异常 timeSource 污染统计）；告警冷却修复（`?? 0` 误将首次告警判为冷却期内 → undefined 区分「从未告警」）
+- **Logger**：构造函数支持初始配置（与 Profiler/ReporterCenter API 一致）
+- **DevTools**：`registeredModules` 纳入 profiler（与四业务模块语义一致）
+- **oh-bridge**：修复 handleError 双重调用（errorHandler='throw' 时 BridgeError 被外层 catch 重复处理 → onError 重复上报 + 错误嵌套包装）
+- **oh-persist**：修复版本迁移永不触发缺陷（persist 未写版本标记 → migrateState 永远视为当前版本；改用伴生键元数据 `<key>:__meta__`，状态数据保持纯净，旧数据向后兼容）
+- 新增边界测试套件：error-boundary-boundary（23）/ profiler-boundary（20）/ reporter-boundary（22）/ logger 构造（4）
+
+#### Integrated（四模块核心链路集成，2026-12-26）
+- 四模块配置新增 `profiler` / `onError` 可选注入点（鸭子类型，零循环依赖，不注入时行为与 v0.1.x 完全一致）：
+  - oh-inject：`resolve` 工厂计时（`resolve:<key>`）+ 工厂错误上报（预期 InjectError 不上报）
+  - oh-state：`callAction` 计时（`callAction:<name>`）+ action 错误上报（预期 StateError 不上报）
+  - oh-bridge：`publish` 调度段计时（`publish:<channel>:<event>`）+ handler 错误上报（与 errorHandler 策略并行）
+  - oh-persist：`persist/load/clear` 计时 + 适配器意外错误上报（预期 PersistError 不上报）
+- 集成测试：oh-inject +9 / oh-state +8 / oh-bridge +7 / oh-persist +9
+
 #### Metrics
-- Unit tests: **235 tests / 12 suites 全部通过**（oh-core 98 + oh-devtools 33 + 四模块 104）
+- Unit tests: **366 tests / 15 suites 全部通过**（边界测试 69 + 集成测试 33 + 原有 264）
 - lint / type-check / build 全绿
-- 新增代码：oh-core ~1,800 行 + oh-devtools ~700 行 + 测试 ~1,400 行
 
 #### Deferred（v0.2.0 未完成项，转入后续版本）
 - C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 需 OpenHarmony NAPI 工具链，转入 v0.3.0

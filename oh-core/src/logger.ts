@@ -26,11 +26,18 @@ import { LogLevel, type ErrorModule } from './types';
  * ```
  */
 class LoggerImpl {
-  private level: LogLevelType = LogLevel.info;
-  private prefix = '[OH-Arsenal]';
-  private useConsole = true;
+  private level: LogLevelType;
+  private prefix: string;
+  private useConsole: boolean;
   private history: LogEntry[] = [];
-  private maxHistory = 100;
+  private maxHistory: number;
+
+  constructor(config: LoggerConfig = {}) {
+    this.level = config.level ?? LogLevel.info;
+    this.prefix = config.prefix ?? '[OH-Arsenal]';
+    this.useConsole = config.console ?? true;
+    this.maxHistory = config.maxHistory ?? 100;
+  }
 
   /**
    * 全局配置

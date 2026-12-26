@@ -579,11 +579,26 @@ describe('DevTools', () => {
       expect(snap.modules.profiler!.stats).toHaveLength(1);
       expect(snap.modules.profiler!.stats[0].operation).toBe('resolve:db');
       expect(snap.modules.profiler!.totalRecords).toBe(1);
+      // registeredModules 应包含 profiler（与四业务模块一致的语义）
+      expect(snap.registeredModules).toContain('profiler');
     });
 
-    it('should exclude profiler data when not registered', () => {
+    it('should exclude profiler from registeredModules when not registered', () => {
       const snap = devtools.snapshot();
 
+      expect(snap.modules.profiler).toBeUndefined();
+      expect(snap.registeredModules).not.toContain('profiler');
+    });
+
+    it('should remove profiler from registeredModules after unregisterProfiler()', () => {
+      const profiler = new MockProfiler(true);
+      devtools.registerProfiler(profiler);
+      expect(devtools.snapshot().registeredModules).toContain('profiler');
+
+      devtools.unregisterProfiler();
+
+      const snap = devtools.snapshot();
+      expect(snap.registeredModules).not.toContain('profiler');
       expect(snap.modules.profiler).toBeUndefined();
     });
 

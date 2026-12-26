@@ -22,7 +22,9 @@ export class Container {
   private providers: Map<string, Provider> = new Map();
   private instances: Map<string, any> = new Map();
   private resolving: Set<string> = new Set();
-  private config: Required<InjectionConfig>;
+  // profiler/onError 为可选注入（Required 仅约束布尔开关），保留 undefined 语义
+  private config: Required<Pick<InjectionConfig, 'enableCircularDependencyDetection' | 'enableDebug'>> &
+    Pick<InjectionConfig, 'profiler' | 'onError'>;
   private stats: ContainerStats = {
     providerCount: 0,
     instanceCount: 0,
@@ -35,6 +37,8 @@ export class Container {
     this.config = {
       enableCircularDependencyDetection: config.enableCircularDependencyDetection ?? true,
       enableDebug: config.enableDebug ?? false,
+      profiler: config.profiler,
+      onError: config.onError,
     };
   }
   
@@ -133,8 +137,13 @@ export class Container {
     this.resolving.add(key);
     
     try {
-      // 调用工厂函数创建实例
-      const instance = provider.factory();
+      // 调用工厂函数创建实例（注入 profiler 时自动计时）
+      let instance: unknown;
+      if (this.config.profiler) {
+        instance = this.config.profiler.time(`resolve:${key}`, 'inject', () => provider.factory());
+      } else {
+        instance = provider.factory();
+      }
       
       // Singleton 作用域：缓存实例
       if (provider.scope === 'singleton') {
@@ -152,11 +161,23 @@ export class Container {
       if (error instanceof InjectError) {
         throw error;
       }
-      throw new InjectError(
+      const factoryError = new InjectError(
         `Factory error for provider: ${key}: ${error instanceof Error ? error.message : String(error)}`,
         InjectErrorCode.FACTORY_ERROR,
         key
       );
+      // 工厂错误属非预期错误：注入 onError 时上报（容错：上报失败不影响抛出）
+      if (this.config.onError) {
+        try {
+          // ES2020 target 不支持 Error(msg, { cause })，手动挂 cause 属性
+          const reportError = error instanceof Error ? error : new Error(String(error));
+          (reportError as Error & { cause?: unknown }).cause = factoryError;
+          this.config.onError(reportError, key);
+        } catch {
+          // 上报回调抛错：静默，不影响主流程
+        }
+      }
+      throw factoryError;
     } finally {
       // 移除解析标记
       this.resolving.delete(key);

@@ -17,6 +17,9 @@ export class StoreImpl<S extends object> implements Store<S> {
   private updateQueue: Set<string> = new Set();
   private persistTimer?: ReturnType<typeof setTimeout>;
   private notifyScheduled: boolean = false;
+  // 可选注入：profiler 计时源 / onError 上报（不注入时行为与 v0.1.x 一致）
+  private profiler?: StoreDefinition<S>['profiler'];
+  private onError?: StoreDefinition<S>['onError'];
   
   constructor(name: string, definition: StoreDefinition<S>) {
     this.name = name;
@@ -42,6 +45,10 @@ export class StoreImpl<S extends object> implements Store<S> {
     
     // 持久化配置
     this.persistConfig = definition.persist;
+    
+    // 可选注入：性能计时与错误上报
+    this.profiler = definition.profiler;
+    this.onError = definition.onError;
   }
   
   /**
@@ -161,6 +168,9 @@ export class StoreImpl<S extends object> implements Store<S> {
   
   /**
    * 调用 action
+   *
+   * 注入 profiler 时自动计时（operation 格式：`callAction:<name>`）；
+   * 注入 onError 时 action 执行失败自动上报（StateError 预期错误不上报）。
    */
   callAction(name: string, ...args: any[]): any {
     const action = this.actions[name];
@@ -172,7 +182,31 @@ export class StoreImpl<S extends object> implements Store<S> {
       );
     }
     
-    return action(...args);
+    // 注入 profiler 时包裹计时（time 内部 finally 保证抛错也记录）
+    if (this.profiler) {
+      return this.profiler.time(`callAction:${name}`, 'state', () => this.invokeAction(action, name, args));
+    }
+    return this.invokeAction(action, name, args);
+  }
+  
+  /**
+   * 执行 action 并处理错误上报（内部方法）
+   */
+  private invokeAction(action: (...args: any[]) => any, name: string, args: any[]): any {
+    try {
+      return action(...args);
+    } catch (error) {
+      // action 执行失败属非预期错误：注入 onError 时上报（StateError 已在上方拦截，不会到达此处）
+      if (this.onError) {
+        try {
+          const reportError = error instanceof Error ? error : new Error(String(error));
+          this.onError(reportError, name);
+        } catch {
+          // 上报回调抛错：静默，不影响主流程
+        }
+      }
+      throw error;
+    }
   }
   
   /**

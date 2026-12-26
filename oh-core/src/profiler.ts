@@ -204,10 +204,16 @@ class ProfilerImpl {
 
   /**
    * 记录一次计时（内部方法）
+   *
+   * 健壮性：校验 duration 有效性（NaN/Infinity/负值一律钳制为 0），
+   * 防止异常 timeSource 污染统计（avg/min/max 变为 NaN 或 Infinity）。
    */
   private record(operation: string, module: string, duration: number): void {
+    // 耗时有效性校验：非有限数或负值钳制为 0（时钟回拨/异常时间源防护）
+    const safeDuration = Number.isFinite(duration) && duration >= 0 ? duration : 0;
+
     const threshold = this.thresholdOf(operation);
-    const exceeded = threshold > 0 && duration > threshold;
+    const exceeded = threshold > 0 && safeDuration > threshold;
 
     // 1. 详细记录（环形缓冲，可关闭节省内存）
     if (this.config.recordDetail) {
@@ -215,8 +221,8 @@ class ProfilerImpl {
       this.records.push({
         operation,
         module,
-        duration,
-        startTime: endTime - duration,
+        duration: safeDuration,
+        startTime: endTime - safeDuration,
         endTime,
         exceeded,
         threshold,
@@ -232,17 +238,17 @@ class ProfilerImpl {
       durations = [];
       this.durations.set(operation, durations);
     }
-    durations.push(duration);
+    durations.push(safeDuration);
     if (durations.length > this.config.maxRecords) {
       durations.shift();
     }
 
     // 3. 更新聚合统计
-    this.updateStat(operation, module, duration, exceeded);
+    this.updateStat(operation, module, safeDuration, exceeded);
 
     // 4. 阈值告警（带冷却防抖）
     if (exceeded) {
-      this.maybeAlert(operation, module, duration, threshold);
+      this.maybeAlert(operation, module, safeDuration, threshold);
     }
   }
 
@@ -290,11 +296,18 @@ class ProfilerImpl {
 
   /**
    * 阈值告警（冷却期内同一 operation 不重复告警）
+   *
+   * 健壮性：用 undefined 区分「从未告警」（立即放行）与「刚告警过」（冷却拦截）。
+   * 旧实现 `?? 0` 会把首次告警误判为冷却期内（now() - 0 < 1000 恒成立），
+   * 导致首次告警永远被跳过。
    */
   private maybeAlert(operation: string, module: string, duration: number, threshold: number): void {
-    const lastAlert = this.alertCooldown.get(operation) ?? 0;
-    const elapsed = this.now() - lastAlert;
-    if (elapsed < ProfilerImpl.ALERT_COOLDOWN_MS) return;
+    const lastAlert = this.alertCooldown.get(operation);
+    // 从未告警（undefined）→ 立即放行；已告警 → 检查冷却期
+    if (lastAlert !== undefined) {
+      const elapsed = this.now() - lastAlert;
+      if (elapsed < ProfilerImpl.ALERT_COOLDOWN_MS) return;
+    }
 
     this.alertCooldown.set(operation, this.now());
 

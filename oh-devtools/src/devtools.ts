@@ -267,6 +267,7 @@ class DevToolsImpl {
     if (this.stores.size > 0) modules.push('state');
     if (this.eventBuses.size > 0) modules.push('bridge');
     if (this.persistors.size > 0) modules.push('persist');
+    if (this.profiler) modules.push('profiler');
     return modules;
   }
 

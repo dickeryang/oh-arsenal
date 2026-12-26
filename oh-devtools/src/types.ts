@@ -8,8 +8,11 @@
 
 /**
  * 可注册模块类型标识
+ *
+ * profiler 为 oh-core Profiler 数据源（registerProfiler 接入），
+ * 与四业务模块一致纳入 registeredModules 列表。
  */
-export type DevToolsModule = 'inject' | 'state' | 'bridge' | 'persist';
+export type DevToolsModule = 'inject' | 'state' | 'bridge' | 'persist' | 'profiler';
 
 /**
  * Store 快照（oh-state 消费）

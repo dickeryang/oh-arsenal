@@ -48,6 +48,30 @@ export interface InjectionConfig {
    * @default false
    */
   enableDebug?: boolean;
+
+  /**
+   * 性能计时源（鸭子类型，避免循环依赖 oh-core 具体类）
+   *
+   * 注入后 resolve 耗时自动记录（典型用法：传入 oh-core Profiler 单例）。
+   * 不注入时行为与 v0.1.x 完全一致（零开销）。
+   *
+   * @example
+   * ```typescript
+   * import { Profiler } from '@oh-arsenal/core';
+   * const container = new Container({ profiler: Profiler });
+   * ```
+   */
+  profiler?: {
+    time<T>(operation: string, module: string, fn: () => T): T;
+  };
+
+  /**
+   * 错误上报函数（鸭子类型）
+   *
+   * 注入后 resolve 失败（工厂错误）自动上报（典型用法：接入 oh-core ReporterCenter）。
+   * 不注入时仅抛错（与 v0.1.x 一致）。InjectError（未找到/循环依赖）属预期错误不上报。
+   */
+  onError?: (error: Error, key: string) => void;
 }
 
 /**

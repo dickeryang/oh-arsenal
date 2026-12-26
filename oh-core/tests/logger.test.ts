@@ -265,6 +265,56 @@ describe('Logger', () => {
       expect(loggerA.getLevel()).toBe(LogLevel.debug);
       expect(loggerB.getLevel()).toBe(LogLevel.silent);
     });
+
+    it('should accept initial config via constructor (API consistency with Profiler/ReporterCenter)', () => {
+      const logger = new LoggerImpl({
+        level: LogLevel.warn,
+        prefix: '[TEST]',
+        console: false,
+        maxHistory: 3,
+      });
+
+      expect(logger.getLevel()).toBe(LogLevel.warn);
+
+      // 构造配置生效：info 被级别抑制但历史记录，maxHistory=3 环形生效
+      logger.info('core', 'suppressed');
+      for (let i = 0; i < 5; i++) {
+        logger.warn('core', `w${i}`);
+      }
+      expect(logger.getHistory()).toHaveLength(3);
+      expect(logger.getHistory()[0].message).toBe('w2');
+
+      logger.clearHistory();
+    });
+
+    it('should default constructor config when no arguments', () => {
+      const logger = new LoggerImpl();
+
+      expect(logger.getLevel()).toBe(LogLevel.info);
+      // 默认 maxHistory=100：推入 101 条验证环形边界
+      for (let i = 0; i < 101; i++) {
+        logger.info('core', `m${i}`);
+      }
+      expect(logger.getHistory()).toHaveLength(100);
+      expect(logger.getHistory()[0].message).toBe('m1');
+
+      logger.clearHistory();
+    });
+
+    it('should preserve prefix across partial configure updates', () => {
+      const consoleSpy = jest.spyOn(console, 'debug').mockImplementation();
+      const logger = new LoggerImpl({ level: LogLevel.warn, prefix: '[TEST]', console: false });
+
+      // 仅更新 level，prefix/console 保留
+      logger.configure({ level: LogLevel.debug });
+      logger.configure({ console: true });
+      logger.debug('core', 'check');
+
+      expect(consoleSpy.mock.calls[0][0]).toBe('[TEST][core] check');
+
+      consoleSpy.mockRestore();
+      logger.clearHistory();
+    });
   });
 
   describe('console 输出格式', () => {

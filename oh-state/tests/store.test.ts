@@ -282,4 +282,192 @@ describe('Store', () => {
       expect(store.getGetter('combined')).toBe(11);
     });
   });
+
+  describe('profiler 注入', () => {
+    it('should time callAction when profiler injected', () => {
+      const timed: Array<{ operation: string; module: string }> = [];
+      const mockProfiler = {
+        time<T>(operation: string, module: string, fn: () => T): T {
+          timed.push({ operation, module });
+          return fn();
+        },
+      };
+
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        actions: {
+          increment(this: any) {
+            this.state.count++;
+          },
+        },
+        profiler: mockProfiler,
+      });
+
+      store.callAction('increment');
+
+      expect(store.state.count).toBe(1);
+      expect(timed).toHaveLength(1);
+      expect(timed[0].operation).toBe('callAction:increment');
+      expect(timed[0].module).toBe('state');
+    });
+
+    it('should not time when profiler not injected (backward compatible)', () => {
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        actions: {
+          increment(this: any) {
+            this.state.count++;
+          },
+        },
+      });
+
+      store.callAction('increment');
+
+      expect(store.state.count).toBe(1);
+      // 无 profiler：正常执行，无计时调用（行为与 v0.1.x 一致）
+    });
+
+    it('should record even when action throws (profiler time uses finally)', () => {
+      const timed: string[] = [];
+      const mockProfiler = {
+        time<T>(operation: string, _module: string, fn: () => T): T {
+          try {
+            return fn();
+          } finally {
+            timed.push(operation);
+          }
+        },
+      };
+
+      const store = defineStore('broken', {
+        state: () => ({ count: 0 }),
+        actions: {
+          fail() {
+            throw new Error('action failed');
+          },
+        },
+        profiler: mockProfiler,
+      });
+
+      expect(() => store.callAction('fail')).toThrow('action failed');
+      expect(timed).toEqual(['callAction:fail']);
+    });
+  });
+
+  describe('onError 注入', () => {
+    it('should report action errors via onError callback', () => {
+      const reported: Array<{ error: Error; actionName: string }> = [];
+
+      const store = defineStore('broken', {
+        state: () => ({ count: 0 }),
+        actions: {
+          fail() {
+            throw new Error('action exploded');
+          },
+        },
+        onError: (error, actionName) => {
+          reported.push({ error, actionName });
+        },
+      });
+
+      expect(() => store.callAction('fail')).toThrow('action exploded');
+
+      expect(reported).toHaveLength(1);
+      expect(reported[0].actionName).toBe('fail');
+      expect(reported[0].error.message).toBe('action exploded');
+    });
+
+    it('should not report expected StateError (action not found)', () => {
+      const reported: string[] = [];
+
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        actions: {
+          increment(this: any) {
+            this.state.count++;
+          },
+        },
+        onError: (_error, actionName) => {
+          reported.push(actionName);
+        },
+      });
+
+      // action 未找到属预期错误（StateError 在 callAction 入口拦截），不应上报
+      expect(() => store.callAction('nonexistent')).toThrow(StateError);
+
+      expect(reported).toHaveLength(0);
+    });
+
+    it('should not break callAction when onError callback throws', () => {
+      const store = defineStore('broken', {
+        state: () => ({ count: 0 }),
+        actions: {
+          fail() {
+            throw new Error('action failed');
+          },
+        },
+        onError: () => {
+          throw new Error('reporter broken');
+        },
+      });
+
+      // onError 抛错被静默，callAction 仍正常抛出原始错误
+      expect(() => store.callAction('fail')).toThrow('action failed');
+    });
+
+    it('should wrap non-Error throws before reporting', () => {
+      const reported: Error[] = [];
+
+      const store = defineStore('string-thrower', {
+        state: () => ({ count: 0 }),
+        actions: {
+          fail() {
+            // eslint-disable-next-line no-throw-literal
+            throw 'string failure';
+          },
+        },
+        onError: (error) => {
+          reported.push(error);
+        },
+      });
+
+      expect(() => store.callAction('fail')).toThrow();
+
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toBeInstanceOf(Error);
+      expect(reported[0].message).toBe('string failure');
+    });
+
+    it('should work with both profiler and onError injected', () => {
+      const timed: string[] = [];
+      const reported: string[] = [];
+
+      const store = defineStore('combo', {
+        state: () => ({ count: 0 }),
+        actions: {
+          fail() {
+            throw new Error('combo failure');
+          },
+        },
+        profiler: {
+          time<T>(operation: string, _module: string, fn: () => T): T {
+            try {
+              return fn();
+            } finally {
+              timed.push(operation);
+            }
+          },
+        },
+        onError: (_error, actionName) => {
+          reported.push(actionName);
+        },
+      });
+
+      expect(() => store.callAction('fail')).toThrow('combo failure');
+
+      // profiler 计时 + onError 上报同时生效
+      expect(timed).toEqual(['callAction:fail']);
+      expect(reported).toEqual(['fail']);
+    });
+  });
 });

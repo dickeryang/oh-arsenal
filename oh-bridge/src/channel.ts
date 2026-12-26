@@ -24,7 +24,9 @@ interface ListenerWrapper<T extends EventPayload = EventPayload> {
  */
 export class Channel<TEvents extends Record<string, EventPayload> = Record<string, EventPayload>> {
   private listeners: Map<string, ListenerWrapper<any>[]> = new Map();
-  private config: Required<ChannelConfig>;
+  // profiler/onError 为可选注入（Required 仅约束原有三字段），保留 undefined 语义
+  private config: Required<Pick<ChannelConfig, 'debug' | 'maxListeners' | 'errorHandler'>> &
+    Pick<ChannelConfig, 'profiler' | 'onError'>;
   private listenerIdCounter: number = 0;
   private stats: {
     publishCount: number;
@@ -46,6 +48,8 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
       debug: config.debug ?? false,
       maxListeners: config.maxListeners ?? 100,
       errorHandler: config.errorHandler ?? 'log',
+      profiler: config.profiler,
+      onError: config.onError,
     };
   }
   
@@ -77,44 +81,63 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
       return;
     }
     
-    // 按优先级排序
-    const sortedListeners = [...listeners].sort((a, b) => 
-      a.options.priority - b.options.priority
-    );
-    
-    // 执行处理器
-    const processListener = async (wrapper: ListenerWrapper<any>) => {
-      try {
-        // 检查过滤器
-        if (wrapper.options.filter && !wrapper.options.filter(payload)) {
-          return;
+    // 注入 profiler 时计时调度段（排序 + 处理器发起；与 stats.totalDuration 语义一致，
+    // handler 实际执行在异步微任务中，不计入调度耗时）
+    const dispatch = (): void => {
+      // 按优先级排序
+      const sortedListeners = [...listeners].sort((a, b) => 
+        a.options.priority - b.options.priority
+      );
+      
+      // 执行处理器
+      const processListener = async (wrapper: ListenerWrapper<any>) => {
+        try {
+          // 检查过滤器
+          if (wrapper.options.filter && !wrapper.options.filter(payload)) {
+            return;
+          }
+          
+          // 如果是 once，先自动取消订阅，确保处理器内再次 publish 同一事件时不会重复触发
+          if (wrapper.options.once) {
+            this.unsubscribe(event, wrapper.handler);
+          }
+          
+          // 执行处理器
+          await wrapper.handler(payload);
+        } catch (error) {
+          // 错误已在 processListener 内完整处理（handleError 含 onError 上报 + errorHandler 策略）。
+          // handleError 的 throw 策略会在此抛出 BridgeError，需吞掉避免外层 .catch 重复处理
+          // （否则 onError 重复上报 + BridgeError 嵌套包装）。
+          try {
+            this.handleError(error, event);
+          } catch {
+            // errorHandler='throw' 抛出的 BridgeError：已处理完毕，静默吞掉防止双重调用
+          }
         }
-        
-        // 如果是 once，先自动取消订阅，确保处理器内再次 publish 同一事件时不会重复触发
-        if (wrapper.options.once) {
-          this.unsubscribe(event, wrapper.handler);
-        }
-        
-        // 执行处理器
-        await wrapper.handler(payload);
-      } catch (error) {
-        this.handleError(error, event);
+      };
+      
+      // 同步或异步执行
+      if (options.async) {
+        Promise.all(sortedListeners.map(processListener));
+      } else {
+        sortedListeners.forEach(listener => {
+          // 兜底 catch：processListener 内部已完整处理错误，正常路径不会触达此处；
+          // 仅防御 processListener 自身（如 unsubscribe）的意外错误
+          processListener(listener).catch(error => this.handleError(error, event));
+        });
       }
     };
-    
-    // 同步或异步执行
-    if (options.async) {
-      Promise.all(sortedListeners.map(processListener));
+
+    if (this.config.profiler) {
+      this.config.profiler.time(`publish:${this.name}:${event}`, 'bridge', dispatch);
     } else {
-      sortedListeners.forEach(listener => {
-        processListener(listener).catch(error => this.handleError(error, event));
-      });
+      dispatch();
     }
     
     this.stats.totalDuration += Date.now() - startTime;
     
     if (this.config.debug) {
-      Logger.debug('bridge', `Channel "${this.name}": Published "${event}" to ${sortedListeners.length} listeners`);
+      Logger.debug('bridge', `Channel "${this.name}": Published "${event}" to ${listeners.length} listeners`);
     }
   }
   
@@ -288,6 +311,16 @@ export class Channel<TEvents extends Record<string, EventPayload> = Record<strin
    * 处理错误
    */
   private handleError(error: any, event: string): void {
+    // 注入 onError 时上报处理器错误（容错：上报失败不影响 errorHandler 策略执行）
+    if (this.config.onError) {
+      try {
+        const reportError = error instanceof Error ? error : new Error(String(error));
+        this.config.onError(reportError, event);
+      } catch {
+        // 上报回调抛错：静默，不影响主流程
+      }
+    }
+
     switch (this.config.errorHandler) {
       case 'throw':
         throw new BridgeError(
