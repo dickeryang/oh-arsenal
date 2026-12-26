@@ -1,0 +1,32 @@
+CHANGELOG.md
+  h_4459119a07b1c2 89-95,98,100,113,116
+ROADMAP.md
+  h_4459119a07b1c2 87,91
+docs/api/state.md
+  h_4459119a07b1c2 12,450,455-660
+oh-state/src/index.ts
+  h_4459119a07b1c2 26-32,43-45
+oh-state/src/storage-event-bridge.ts
+  h_4459119a07b1c2 1-282
+oh-state/src/store.ts
+  h_4459119a07b1c2 1,30-35,89-163,172-174,177,188
+oh-state/src/sync-manager.ts
+  h_4459119a07b1c2 1-473
+oh-state/src/sync-types.ts
+  h_4459119a07b1c2 1-129
+oh-state/src/types.ts
+  h_4459119a07b1c2 70-146
+oh-state/tests/sync.test.ts
+  h_4459119a07b1c2 1-805
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f67899bd71f8f5aba166d0cec125997da21ade5f",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
