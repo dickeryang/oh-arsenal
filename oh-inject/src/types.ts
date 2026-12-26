@@ -19,6 +19,8 @@ export type Scope = 'singleton' | 'transient' | 'module';
 export interface Provider {
   /**
    * 工厂函数，用于创建依赖实例
+   *
+   * 同步工厂返回实例；异步工厂（registerLazy 注册）返回 Promise。
    */
   factory: () => any;
   
@@ -31,6 +33,14 @@ export interface Provider {
    * 依赖的其他 Provider 名称列表
    */
   dependencies?: string[];
+
+  /**
+   * 工厂是否为异步（返回 Promise）
+   *
+   * 由 registerLazy 自动置 true；同步 register 的 Provider 为 false/undefined。
+   * 异步 Provider 必须用 resolveAsync 解析（同步 resolve 会抛明确错误）。
+   */
+  isAsync?: boolean;
 }
 
 /**

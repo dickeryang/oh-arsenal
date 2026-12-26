@@ -21,6 +21,7 @@
 // 导出核心类
 export { StoreImpl, defineStore } from './store';
 export { ReactiveState, createReactiveState } from './reactive';
+export { HistoryManager } from './history';
 
 // 导出类型定义
 export type {
@@ -30,7 +31,12 @@ export type {
   UpdateOptions,
   SubscribeOptions,
   UnsubscribeFn,
+  HistoryConfigShape,
+  HistoryManagerLike,
 } from './types';
+
+// 导出历史类型
+export type { HistoryConfig, HistoryEvent, HistoryEventType } from './history';
 
 // 导出错误类型
 export { StateError, StateErrorCode } from './types';

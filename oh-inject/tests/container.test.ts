@@ -399,6 +399,292 @@ describe('Container', () => {
       container.clear();
     });
   });
+
+  describe('懒加载（registerLazy + resolveAsync）', () => {
+    it('should register and resolve async singleton', async () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.registerLazy('analytics', async () => {
+        createCount++;
+        return { name: 'analytics-instance' };
+      }, 'singleton');
+
+      const instance = await container.resolveAsync('analytics');
+
+      expect(instance).toEqual({ name: 'analytics-instance' });
+      expect(createCount).toBe(1);
+
+      container.clear();
+    });
+
+    it('should cache singleton promise (concurrent calls share one creation)', async () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.registerLazy('shared', async () => {
+        createCount++;
+        await new Promise((r) => setTimeout(r, 10));
+        return { id: createCount };
+      }, 'singleton');
+
+      // 并发解析：应共享同一次创建
+      const [a, b, c] = await Promise.all([
+        container.resolveAsync('shared'),
+        container.resolveAsync('shared'),
+        container.resolveAsync('shared'),
+      ]);
+
+      expect(createCount).toBe(1); // 仅创建一次
+      expect(a).toBe(b); // 同一实例
+      expect(b).toBe(c);
+
+      container.clear();
+    });
+
+    it('should create new instance for transient async provider', async () => {
+      const container = new Container();
+
+      container.registerLazy('transient-async', async () => ({ ts: Math.random() }), 'transient');
+
+      const a = await container.resolveAsync('transient-async');
+      const b = await container.resolveAsync('transient-async');
+
+      expect(a).not.toBe(b); // transient：每次新实例
+
+      container.clear();
+    });
+
+    it('should clear failed promise cache (retry on next resolve)', async () => {
+      const container = new Container();
+      let attempt = 0;
+
+      container.registerLazy('flaky', async () => {
+        attempt++;
+        if (attempt === 1) {
+          throw new Error('first attempt fails');
+        }
+        return { ok: true };
+      }, 'singleton');
+
+      // 第一次：失败
+      await expect(container.resolveAsync('flaky')).rejects.toThrow(InjectError);
+
+      // 第二次：重试成功（失败缓存已清除）
+      const instance = await container.resolveAsync('flaky');
+      expect(instance).toEqual({ ok: true });
+      expect(attempt).toBe(2);
+
+      container.clear();
+    });
+
+    it('should throw clear error when sync resolve meets async provider', async () => {
+      const container = new Container();
+
+      container.registerLazy('async-only', async () => ({ x: 1 }), 'singleton');
+
+      // 同步 resolve 遇异步 Provider：抛明确错误引导 resolveAsync
+      expect(() => container.resolve('async-only')).toThrow(InjectError);
+
+      try {
+        container.resolve('async-only');
+      } catch (error) {
+        expect((error as InjectError).message).toContain('resolveAsync');
+      }
+
+      container.clear();
+    });
+
+    it('should resolveAsync pass through sync providers', async () => {
+      const container = new Container();
+
+      container.register('sync-db', () => new MockDatabase(), 'singleton');
+
+      // resolveAsync 对同步 Provider 直接解析（复用同步语义）
+      const db = await container.resolveAsync('sync-db');
+      expect(db).toBeInstanceOf(MockDatabase);
+
+      // 第二次命中同步缓存
+      const db2 = await container.resolveAsync('sync-db');
+      expect(db2).toBe(db);
+
+      container.clear();
+    });
+
+    it('should throw PROVIDER_NOT_FOUND for unknown key in resolveAsync', async () => {
+      const container = new Container();
+
+      await expect(container.resolveAsync('nonexistent')).rejects.toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should detect circular dependency in async providers', async () => {
+      const container = new Container();
+
+      // 异步循环：a 的工厂等待 b，b 的工厂等待 a
+      container.registerLazy('circ-a', async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        return container.resolveAsync('circ-b');
+      }, 'singleton');
+      container.registerLazy('circ-b', async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        return container.resolveAsync('circ-a');
+      }, 'singleton');
+
+      // 循环依赖应被检测（asyncResolving 标记）
+      await expect(container.resolveAsync('circ-a')).rejects.toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should preload trigger async singleton creation eagerly', async () => {
+      const container = new Container();
+      let createCount = 0;
+
+      container.registerLazy('heavy', async () => {
+        createCount++;
+        await new Promise((r) => setTimeout(r, 10));
+        return { heavy: true };
+      }, 'singleton');
+
+      // 预加载：触发创建但不等待
+      const triggered = container.preload('heavy');
+      expect(triggered).toBe(true);
+
+      // 等待预加载完成
+      await new Promise((r) => setTimeout(r, 20));
+      expect(createCount).toBe(1); // 预加载已触发创建
+
+      // resolveAsync 命中预热缓存（不再创建）
+      const instance = await container.resolveAsync('heavy');
+      expect(instance).toEqual({ heavy: true });
+      expect(createCount).toBe(1); // 仍只创建一次
+
+      container.clear();
+    });
+
+    it('should preload return false for non-existent or non-async-singleton', () => {
+      const container = new Container();
+
+      // 不存在的 key
+      expect(container.preload('nonexistent')).toBe(false);
+
+      // 同步 Provider
+      container.register('sync', () => new MockDatabase(), 'singleton');
+      expect(container.preload('sync')).toBe(false);
+
+      // 异步 transient
+      container.registerLazy('async-transient', async () => ({}), 'transient');
+      expect(container.preload('async-transient')).toBe(false);
+
+      container.clear();
+    });
+
+    it('should preload failure silent (resolveAsync retries with real error)', async () => {
+      const container = new Container();
+      let attempt = 0;
+
+      container.registerLazy('preload-flaky', async () => {
+        attempt++;
+        if (attempt === 1) throw new Error('preload fails');
+        return { ok: true };
+      }, 'singleton');
+
+      // 预加载失败：静默（不抛）
+      container.preload('preload-flaky');
+      await new Promise((r) => setTimeout(r, 10));
+
+      // resolveAsync 重试：第二次成功
+      const instance = await container.resolveAsync('preload-flaky');
+      expect(instance).toEqual({ ok: true });
+
+      container.clear();
+    });
+
+    it('should report async factory errors via onError', async () => {
+      const reported: Array<{ error: Error; key: string }> = [];
+      const container = new Container({
+        onError: (error, key) => {
+          reported.push({ error, key });
+        },
+      });
+
+      container.registerLazy('async-broken', async () => {
+        throw new Error('async factory exploded');
+      }, 'singleton');
+
+      await expect(container.resolveAsync('async-broken')).rejects.toThrow(InjectError);
+
+      expect(reported).toHaveLength(1);
+      expect(reported[0].key).toBe('async-broken');
+      expect(reported[0].error.message).toBe('async factory exploded');
+
+      container.clear();
+    });
+
+    it('should not report expected InjectError in resolveAsync', async () => {
+      const reported: string[] = [];
+      const container = new Container({
+        onError: (_error, key) => {
+          reported.push(key);
+        },
+      });
+
+      // Provider 未找到属预期错误，不应上报
+      await expect(container.resolveAsync('nonexistent')).rejects.toThrow(InjectError);
+
+      expect(reported).toHaveLength(0);
+
+      container.clear();
+    });
+
+    it('should throw on duplicate registerLazy key', () => {
+      const container = new Container();
+
+      container.registerLazy('dup', async () => ({}), 'singleton');
+
+      expect(() => {
+        container.registerLazy('dup', async () => ({}), 'singleton');
+      }).toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should work with profiler injection (timeAsync path)', async () => {
+      const timed: string[] = [];
+      const container = new Container({
+        profiler: {
+          time<T>(operation: string, _module: string, fn: () => T): T {
+            timed.push(operation);
+            return fn();
+          },
+        },
+      });
+
+      container.registerLazy('prof-lazy', async () => ({ x: 1 }), 'singleton');
+      await container.resolveAsync('prof-lazy');
+
+      // profiler 计时 resolveAsync:<key>
+      expect(timed.some((op) => op.includes('resolveAsync:prof-lazy'))).toBe(true);
+
+      container.clear();
+    });
+
+    it('should count resolveAsync in stats', async () => {
+      const container = new Container();
+
+      container.registerLazy('counted', async () => ({ x: 1 }), 'singleton');
+
+      const before = container.getStats().resolveCount;
+      await container.resolveAsync('counted');
+      const after = container.getStats().resolveCount;
+
+      expect(after).toBe(before + 1);
+
+      container.clear();
+    });
+  });
 });
 
 /**

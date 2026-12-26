@@ -479,6 +479,204 @@ console.log(authChannel.listenerCount()); // 0
 
 ---
 
+## 事件回放（replay）
+
+### 概述
+
+配置 `replay` 后 Channel 启用事件录制：publish 自动录制事件快照（深拷贝隔离），新订阅者可通过 `SubscribeOptions.replay` 回放历史事件。典型场景：聊天消息、实时行情——新成员接入时回放最近消息。
+
+不配置 `replay` 时行为与 v0.2.x 完全一致（零开销）。
+
+### 启用录制
+
+```typescript
+// 聊天频道：录制最近 50 条消息
+const channel = bus.channel('chat', {
+  replay: { enabled: true, maxSize: 50 },
+});
+
+channel.publish('message:new', { text: 'hello' });
+channel.publish('message:new', { text: 'world' });
+```
+
+**ReplayConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `boolean` | `false` | 是否启用事件录制 |
+| `maxSize` | `number` | `100` | 录制缓冲上限（环形丢弃最旧） |
+
+### 新订阅者回放
+
+```typescript
+// 回放全部已录制事件（按录制顺序）
+channel.subscribe('message:new', handler, { replay: true });
+
+// 仅回放最近 10 条
+channel.subscribe('message:new', handler, { replay: 10 });
+```
+
+**SubscribeOptions.replay**：
+
+| 值 | 行为 |
+|------|------|
+| `true` | 回放全部已录制事件 |
+| `number` | 仅回放最近 N 条 |
+| 不配置 | 不回放（默认，与 v0.2.x 一致） |
+
+### Channel 回放方法
+
+#### getRecordedEvents()
+
+获取已录制事件（只读副本，按录制顺序）。
+
+```typescript
+getRecordedEvents(limit?: number): RecordedEvent[]
+```
+
+**示例**：
+
+```typescript
+const recent = channel.getRecordedEvents(10); // 最近 10 条
+const all = channel.getRecordedEvents();      // 全部
+```
+
+**RecordedEvent 类型**：
+
+```typescript
+interface RecordedEvent {
+  event: string;        // 事件名称
+  payload: EventPayload; // 事件载荷（深拷贝快照）
+  timestamp: number;    // 录制时间戳（毫秒）
+  sequence: number;     // 序列号（单调递增）
+}
+```
+
+#### clearRecordedEvents()
+
+清除录制缓冲。
+
+```typescript
+clearRecordedEvents(): void
+```
+
+#### isReplayEnabled()
+
+是否已启用事件录制。
+
+```typescript
+isReplayEnabled(): boolean
+```
+
+### 行为说明
+
+- **无监听器也录制**：录制在监听器检查之前执行，确保无监听器时发布的事件也能被后来的订阅者回放
+- **filter/once 语义**：回放事件同样经过订阅时 filter 过滤；once 订阅者回放首条即自动取消
+- **异步调度**：回放经微任务调度，不阻塞 subscribe 返回；取消订阅后回放自动跳过
+- **深拷贝隔离**：录制载荷为深拷贝，外部修改原对象不影响录制快照
+- **中间件转换**：配置中间件时录制转换后的载荷（与监听器收到的一致）；短路（stopped）事件不录制
+
+---
+
+## 事件中间件（middleware）
+
+### 概述
+
+中间件在 publish 管道中按优先级顺序执行，可拦截、转换、短路事件。典型场景：日志记录、载荷增强（附加时间戳）、黑名单拦截、权限校验。
+
+不配置中间件时行为与 v0.2.x 完全一致（同步语义零开销）。
+
+### 注册中间件
+
+```typescript
+// 日志中间件
+channel.useMiddleware('logger', (ctx) => {
+  console.log(`[event] ${ctx.event}`, ctx.payload);
+});
+
+// 转换中间件：统一附加时间戳
+channel.useMiddleware('timestamp', (ctx) => {
+  ctx.payload = { ...ctx.payload, _ts: Date.now() };
+});
+
+// 短路中间件：拦截黑名单用户
+channel.useMiddleware('blacklist', (ctx) => {
+  if (ctx.payload.userId === 'banned') ctx.stopped = true;
+});
+```
+
+### MiddlewareContext
+
+中间件通过读取/修改 context 实现拦截、转换与短路：
+
+```typescript
+interface MiddlewareContext<T> {
+  event: string;       // 事件名称
+  payload: T;         // 事件载荷（中间件可转换替换）
+  stopped: boolean;    // 短路标志：true 时跳过后续中间件与监听器
+  appliedMiddleware: string[]; // 已执行的中间件名称（诊断用）
+}
+```
+
+### Channel 中间件方法
+
+#### useMiddleware()
+
+注册中间件（同名覆盖，保留原优先级）。
+
+```typescript
+useMiddleware(name: string, fn: Middleware, priority?: number): () => void
+```
+
+**参数**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `name` | `string` | 必填 | 中间件名称（唯一标识，重复注册覆盖） |
+| `fn` | `Middleware` | 必填 | 中间件函数 |
+| `priority` | `number` | `0` | 优先级（数值越小越先执行） |
+
+**返回值**：注销函数
+
+**示例**：
+
+```typescript
+const off = channel.useMiddleware('logger', (ctx) => { /* ... */ }, 1);
+// 后续注销
+off();
+```
+
+#### removeMiddleware() / getMiddleware() / clearMiddleware()
+
+```typescript
+removeMiddleware(name: string): boolean        // 注销中间件
+getMiddleware(): Array<{ name, priority }>      // 已注册列表（按执行顺序）
+clearMiddleware(): void                         // 清除所有中间件
+```
+
+### 构造时初始注册
+
+```typescript
+const channel = bus.channel('auth', {
+  middleware: [
+    { name: 'logger', fn: (ctx) => console.log(ctx.event), priority: 0 },
+    { name: 'enrich', fn: (ctx) => { ctx.payload = { ...ctx.payload, ts: Date.now() }; }, priority: 1 },
+  ],
+});
+```
+
+### 行为说明
+
+- **优先级排序**：中间件按 priority 升序执行（数值越小越先）；同优先级保持注册顺序
+- **转换传播**：中间件替换 ctx.payload 后，后续中间件与监听器收到转换后的载荷
+- **短路语义**：ctx.stopped = true 跳过剩余中间件与所有监听器（含录制）
+- **异步暂停**：异步中间件（返回 Promise）暂停管道直至 resolve，保证顺序语义
+- **错误处理**：中间件抛错走 handleError 策略并短路管道（防半转换状态扩散）
+- **快照执行**：管道执行期间的注册/注销不影响本次（快照中间件列表）
+- **同步快速路径**：无中间件时保持 v0.2.x 同步分发语义
+
+---
+
 ## @Subscribe
 
 ### 概述

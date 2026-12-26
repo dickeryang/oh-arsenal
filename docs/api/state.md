@@ -8,6 +8,7 @@
 
 - [defineStore](#definestore)
 - [Store](#store)
+- [状态历史（undo/redo + 时间旅行）](#状态历史undoredotime-travel)
 - [ReactiveState](#reactivestate)
 - [@UseStore](#usestore)
 - [完整示例](#完整示例)
@@ -295,6 +296,158 @@ getGetters(): string[]
 const getters = counterStore.getGetters();
 console.log(getters); // ['doubleCount', 'isPositive']
 ```
+
+---
+
+## 状态历史（undo/redo + 时间旅行）
+
+### 概述
+
+配置 `history` 后 Store 启用状态历史能力：每次状态变更自动推入历史快照（深拷贝隔离），支持 undo/redo 撤销重做与 travelTo 时间旅行。
+
+不配置 `history` 时行为与 v0.2.x 完全一致（零开销）。
+
+### 启用历史
+
+```typescript
+const store = defineStore('counter', {
+  state: () => ({ count: 0 }),
+  actions: {
+    increment(this: any) { this.state.count++; },
+  },
+  history: { maxSize: 50 },  // 启用历史，栈深上限 50
+});
+```
+
+**HistoryConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `boolean` | `true` | 是否启用历史记录 |
+| `maxSize` | `number` | `50` | 栈深上限（past+present+future 总快照数，环形丢弃最旧） |
+
+### Store 历史方法
+
+#### undo()
+
+撤销到上一个状态快照。
+
+```typescript
+undo(): S | null
+```
+
+**返回值**：撤销后的状态；无历史可撤销或未配置 history 时返回 `null`
+
+**示例**：
+
+```typescript
+store.callAction('increment'); // count: 1
+store.callAction('increment'); // count: 2
+
+store.undo(); // 回到 count: 1
+store.undo(); // 回到 count: 0（初始快照）
+store.undo(); // null（无更多历史）
+```
+
+#### redo()
+
+重做到下一个状态快照。
+
+```typescript
+redo(): S | null
+```
+
+**示例**：
+
+```typescript
+store.undo();  // count: 1
+store.redo();  // 回到 count: 2
+store.redo();  // null（无更多未来）
+```
+
+#### travelTo(index)
+
+时间旅行：跳转到任意历史快照点。
+
+```typescript
+travelTo(index: number): S | null
+```
+
+**索引语义**：`0` = 最早历史快照，`past.length` = 当前快照，最大 `past.length + future.length`。
+
+跳转后：目标点之前的快照留在 past，目标点之后的（含原 future）进入 future。
+
+**示例**：
+
+```typescript
+// 历史：[0] count:0  [1] count:1  [2] count:2（当前）
+store.travelTo(0); // 回到 count: 0
+store.travelTo(2); // 回到 count: 2
+store.travelTo(99); // null（越界）
+```
+
+#### canUndo() / canRedo() / historyCount()
+
+```typescript
+canUndo(): boolean    // 是否可撤销
+canRedo(): boolean    // 是否可重做
+historyCount(): number // 历史快照总数（含 past/present/future）
+```
+
+#### getHistory()
+
+获取历史管理器实例（高级用法：订阅历史事件、读取全部快照）。
+
+```typescript
+getHistory(): HistoryManager<S> | undefined
+```
+
+**示例**：
+
+```typescript
+const history = store.getHistory()!;
+history.onChange((event) => {
+  console.log('历史变更:', event.type, event.state);
+});
+console.log(history.allSnapshots()); // 全部快照（时间顺序）
+console.log(history.currentIndex()); // 当前索引
+```
+
+### HistoryManager 独立 API
+
+不通过 Store 也可直接使用（独立历史管理）：
+
+```typescript
+import { HistoryManager } from '@oh-arsenal/state';
+
+const history = new HistoryManager({ count: 0 }, { maxSize: 50 });
+history.push({ count: 1 });   // 推入新快照
+history.undo();                // → { count: 0 }
+history.redo();                // → { count: 1 }
+history.travelTo(0);           // → { count: 0 }
+history.getCurrent();          // 当前状态（只读副本）
+history.allSnapshots();        // 全部快照
+history.reset();                // 重置（清空所有栈）
+history.setEnabled(false);      // 禁用（清空 past/future）
+```
+
+**HistoryEvent 类型**：
+
+```typescript
+interface HistoryEvent<T> {
+  type: 'push' | 'undo' | 'redo' | 'travel' | 'reset' | 'cleared';
+  state: T;       // 事件发生后的状态（只读副本）
+  index?: number; // 时间旅行目标索引（仅 travel 事件）
+}
+```
+
+### 行为说明
+
+- **深拷贝隔离**：快照为 JSON round-trip 深拷贝，外部修改原对象/返回副本不影响历史栈
+- **分支丢弃**：undo 后推入新变更会清空 future（与 Redux DevTools 语义一致）
+- **深比较去重**：与当前快照深比较相同则跳过推入（避免无变更入栈）
+- **自动推入**：状态变更经微任务合并调度（同批属性变更只推入一次）；历史回退期间抑制推入（防死循环）
+- **订阅者通知**：undo/redo/travel 回退状态后自动通知订阅者（复用 notifySubscribers 调度）
 
 ---
 

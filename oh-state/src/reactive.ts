@@ -221,6 +221,39 @@ export class ReactiveState<T extends object> {
     // 通知所有依赖更新（深度订阅）
     this.tracker.notify('__keys__');
   }
+  
+  /**
+   * 整体替换状态（历史 undo/redo/travel 使用）
+   *
+   * 与 batchUpdate 不同：完全替换 target（包括删除目标中不存在的键），
+   * 替换后通知所有已追踪属性 + __keys__ + changeListeners，
+   * 确保订阅者与历史监听器收到完整更新。
+   *
+   * @param newState - 新状态（内部不拷贝，调用方需保证不可变性或传入副本）
+   */
+  replaceState(newState: T): void {
+    // 记录旧键集合（用于通知已删除的键）
+    const oldKeys = new Set(Object.keys(this.target));
+    
+    // 整体替换
+    const newKeys = new Set(Object.keys(newState));
+    // 清空旧 target 的所有键（含将被删除的键）
+    for (const key of oldKeys) {
+      delete (this.target as Record<string, unknown>)[key];
+    }
+    // 写入新状态
+    Object.assign(this.target, newState);
+    
+    // 通知所有受影响属性（旧键 ∪ 新键）+ __keys__
+    const allKeys = new Set([...oldKeys, ...newKeys]);
+    allKeys.forEach(prop => {
+      this.tracker.notify(prop);
+    });
+    this.tracker.notify('__keys__');
+    
+    // 通知 changeListeners（历史回退也需触发订阅者通知）
+    this.notifyChangeListeners('__replace__');
+  }
 }
 
 /**

@@ -43,6 +43,111 @@ export interface SubscribeOptions {
    * 过滤器函数（只处理符合条件的载荷）
    */
   filter?: (payload: EventPayload) => boolean;
+
+  /**
+   * 订阅时是否回放历史事件（需 Channel 启用 replay 录制）
+   *
+   * - `true`：回放全部已录制事件（按录制顺序）
+   * - `number`：仅回放最近 N 条
+   * - 不配置：不回放（默认，与 v0.2.x 一致）
+   *
+   * 回放通过异步微任务调度，不阻塞 subscribe 返回；
+   * 回放事件同样经过 filter/once 语义处理。
+   *
+   * @example
+   * ```typescript
+   * // 新订阅者接入时回放最近 10 条历史事件（典型：聊天/行情场景）
+   * channel.subscribe('message:new', handler, { replay: 10 });
+   * ```
+   */
+  replay?: boolean | number;
+}
+
+/**
+ * 事件录制条目
+ */
+export interface RecordedEvent {
+  /** 事件名称 */
+  event: string;
+  /** 事件载荷（深拷贝快照，隔离后续变更） */
+  payload: EventPayload;
+  /** 录制时间戳（毫秒） */
+  timestamp: number;
+  /** 序列号（单调递增，用于回放排序与去重） */
+  sequence: number;
+}
+
+/**
+ * 事件回放配置（ChannelConfig 扩展）
+ */
+export interface ReplayConfig {
+  /**
+   * 是否启用事件录制（默认 false；启用后 publish 自动录制）
+   */
+  enabled?: boolean;
+  
+  /**
+   * 录制缓冲上限（环形丢弃最旧，默认 100）
+   */
+  maxSize?: number;
+}
+
+/**
+ * 中间件上下文（publish 管道传递）
+ *
+ * 中间件通过读取/修改 context 实现拦截、转换与短路。
+ */
+export interface MiddlewareContext<T extends EventPayload = EventPayload> {
+  /** 事件名称 */
+  event: string;
+  /** 事件载荷（中间件可转换替换；不可变语义见 useMiddleware 文档） */
+  payload: T;
+  /** 短路标志：true 时跳过本事件所有后续中间件与监听器（默认 false） */
+  stopped: boolean;
+  /** 已执行的中间件名称（诊断用，只读追加） */
+  appliedMiddleware: string[];
+}
+
+/**
+ * 中间件函数
+ *
+ * 按注册顺序执行；可转换 payload、短路后续管道。
+ * 异步中间件（返回 Promise）会暂停管道直至 resolve，保证顺序语义。
+ *
+ * @example
+ * ```typescript
+ * // 日志中间件
+ * channel.useMiddleware('logger', (ctx) => {
+ *   console.log(`[event] ${ctx.event}`, ctx.payload);
+ * });
+ *
+ * // 转换中间件：统一附加时间戳
+ * channel.useMiddleware('timestamp', (ctx) => {
+ *   ctx.payload = { ...ctx.payload, _ts: Date.now() };
+ * });
+ *
+ * // 短路中间件：拦截黑名单用户
+ * channel.useMiddleware('blacklist', (ctx) => {
+ *   if (ctx.payload.userId === 'banned') ctx.stopped = true;
+ * });
+ * ```
+ */
+export type Middleware<T extends EventPayload = EventPayload> = (
+  ctx: MiddlewareContext<T>
+) => void | Promise<void>;
+
+/**
+ * 中间件注册信息
+ */
+export interface MiddlewareEntry<T extends EventPayload = EventPayload> {
+  /** 中间件名称（唯一标识，重复注册覆盖） */
+  name: string;
+  /** 中间件函数 */
+  fn: Middleware<T>;
+  /** 优先级（数值越小越先执行，默认 0） */
+  priority: number;
+  /** 注册时间戳 */
+  registeredAt: number;
 }
 
 /**
@@ -104,6 +209,42 @@ export interface ChannelConfig {
    * 与 errorHandler 策略并行：errorHandler 决定本地行为，onError 决定上报。
    */
   onError?: (error: Error, event: string) => void;
+
+  /**
+   * 事件回放配置（可选）
+   *
+   * 配置后 Channel 启用事件录制：publish 自动录制事件快照（深拷贝隔离），
+   * 新订阅者可通过 SubscribeOptions.replay 回放历史事件。
+   *
+   * 不配置时行为与 v0.2.x 完全一致（零开销）。
+   *
+   * @example
+   * ```typescript
+   * // 聊天频道：录制最近 50 条消息，新成员接入时回放
+   * const channel = bus.channel('chat', { replay: { enabled: true, maxSize: 50 } });
+   * channel.publish('message:new', { text: 'hello' });
+   * // 新订阅者回放最近 10 条
+   * channel.subscribe('message:new', handler, { replay: 10 });
+   * ```
+   */
+  replay?: ReplayConfig;
+
+  /**
+   * 中间件初始注册列表（可选，也可后续 useMiddleware 动态注册）
+   *
+   * 中间件在 publish 管道中按优先级顺序执行，可拦截/转换/短路事件。
+   * 不配置时行为与 v0.2.x 完全一致（零开销）。
+   *
+   * @example
+   * ```typescript
+   * const channel = bus.channel('auth', {
+   *   middleware: [
+   *     { name: 'logger', fn: (ctx) => console.log(ctx.event), priority: 0 },
+   *   ],
+   * });
+   * ```
+   */
+  middleware?: Array<{ name: string; fn: Middleware; priority?: number }>;
 }
 
 /**

@@ -7,6 +7,7 @@
 ## 目录
 
 - [Container](#container)
+- [懒加载（registerLazy + resolveAsync）](#懒加载registrlazy--resolveasync)
 - [Provider](#provider)
 - [Scope](#scope)
 - [装饰器](#装饰器)
@@ -255,6 +256,136 @@ console.log(stats);
 //   cacheHitRate: 0.5
 // }
 ```
+
+---
+
+## 懒加载（registerLazy + resolveAsync）
+
+### 概述
+
+`registerLazy` 注册异步工厂 Provider（工厂返回 Promise），实例在首次 `resolveAsync` 时创建。典型场景：动态 import 重模块、远程加载、耗时初始化——按需加载降低启动成本。
+
+singleton 作用域的异步 Provider 缓存 Promise：并发调用共享同一次创建，失败自动清除缓存允许重试。
+
+### registerLazy()
+
+注册异步懒加载 Provider。
+
+```typescript
+registerLazy<T>(
+  key: string,
+  asyncFactory: () => Promise<T>,
+  scope?: Scope,
+  dependencies?: string[]
+): void
+```
+
+**参数**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `key` | `string` | 必填 | Provider 唯一标识符 |
+| `asyncFactory` | `() => Promise<T>` | 必填 | 异步工厂函数（返回 Promise） |
+| `scope` | `Scope` | `'transient'` | 作用域（singleton 缓存 Promise） |
+| `dependencies` | `string[]` | `[]` | 依赖的其他 Provider 名称列表 |
+
+**示例**：
+
+```typescript
+// 动态模块加载：首次使用时才加载重模块
+container.registerLazy('heavyAnalytics', async () => {
+  const mod = await import('./heavy-analytics');
+  return new mod.Analytics();
+}, 'singleton');
+```
+
+### resolveAsync()
+
+异步解析依赖（支持异步懒加载 Provider）。
+
+```typescript
+resolveAsync<T>(key: string): Promise<T>
+```
+
+**返回值**：解析出的实例（Promise）
+
+**行为说明**：
+- 同步 Provider：直接解析（复用同步 resolve 的全部语义：缓存/循环检测/错误处理）
+- 异步 singleton：缓存 Promise，并发调用共享同一次创建；失败自动清除缓存（下次重试）
+- 异步 transient：不缓存，每次创建新实例
+
+**示例**：
+
+```typescript
+// 异步 Provider
+const analytics = await container.resolveAsync('heavyAnalytics');
+
+// 同步 Provider 也可用 resolveAsync（透传）
+const db = await container.resolveAsync('database');
+```
+
+### preload()
+
+预加载异步 singleton Provider（提前触发创建，不等待结果）。
+
+```typescript
+preload(key: string): boolean
+```
+
+**返回值**：是否触发预加载（`false` 表示 Provider 不存在或非异步 singleton）
+
+**示例**：
+
+```typescript
+// 启动时预热重模块
+container.preload('heavyAnalytics');
+
+// 用户点击时才真正等待（命中预热缓存）
+const analytics = await container.resolveAsync('heavyAnalytics');
+```
+
+### 异步循环依赖检测
+
+`resolveAsync` 内置双机制循环检测（`enableCircularDependencyDetection` 默认开启）：
+
+| 机制 | 覆盖场景 | 原理 |
+|------|---------|------|
+| 工厂执行栈 | 工厂同步段内嵌套解析 | 解析中 key 在栈，嵌套解析 sees 父 key → 直检判环 |
+| 依赖图可达性 | 异步工厂循环（await 后嵌套解析） | pending-based 依赖边 + BFS 可达性，时序无关 |
+
+**示例**（循环被检测并抛出 InjectError）：
+
+```typescript
+container.registerLazy('a', async () => {
+  await something();
+  return container.resolveAsync('b'); // a 依赖 b
+}, 'singleton');
+container.registerLazy('b', async () => {
+  await something();
+  return container.resolveAsync('a'); // b 依赖 a → 循环！
+}, 'singleton');
+
+await container.resolveAsync('a'); // 抛出 InjectError: Circular dependency detected (async)
+```
+
+### 同步 resolve 防御
+
+同步 `resolve` 遇异步 Provider 抛明确错误（引导改用 `resolveAsync`），避免静默返回 Promise 误用：
+
+```typescript
+container.registerLazy('async-only', async () => ({}), 'singleton');
+
+container.resolve('async-only');
+// 抛出 InjectError: Provider "async-only" is async: use resolveAsync() instead of resolve()
+```
+
+### 行为说明
+
+- **并发共享创建**：singleton 异步 Provider 的并发 resolveAsync 共享同一次工厂调用（createCount=1），返回同一实例
+- **失败重试**：工厂失败自动清除 Promise 缓存，下次 resolveAsync 重新创建
+- **预加载静默**：preload 失败不抛错（后续 resolveAsync 重试时抛真实错误）
+- ** profiler 集成**：注入 profiler 时 resolveAsync 自动计时（operation 格式 `resolveAsync:<key>`）
+- **onError 集成**：异步工厂错误经 onError 上报（预期 InjectError 不上报）
 
 ---
 

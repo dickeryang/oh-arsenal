@@ -45,6 +45,38 @@ export interface StoreDefinition<S extends object = object> {
    * StateError（action 未找到等预期错误）不上报。
    */
   onError?: (error: Error, actionName: string) => void;
+
+  /**
+   * 状态历史配置（可选）
+   *
+   * 配置后 Store 启用 undo/redo 与时间旅行能力：
+   * - 每次状态变更自动推入历史快照（深拷贝隔离）
+   * - `store.undo()` / `store.redo()` 撤销/重做
+   * - `store.travelTo(index)` 时间旅行到任意历史点
+   *
+   * 不配置时行为与 v0.2.x 完全一致（零开销）。
+   *
+   * @example
+   * ```typescript
+   * const store = defineStore('counter', {
+   *   state: () => ({ count: 0 }),
+   *   history: { maxSize: 50 },
+   * });
+   * store.callAction('increment');
+   * store.undo(); // 回到 count: 0
+   * ```
+   */
+  history?: HistoryConfigShape;
+}
+
+/**
+ * 历史配置形状（结构类型，避免 types.ts 依赖 history.ts 造成循环导入）
+ */
+export interface HistoryConfigShape {
+  /** 是否启用历史记录（默认 true） */
+  enabled?: boolean;
+  /** 栈深上限（默认 50） */
+  maxSize?: number;
 }
 
 /**
@@ -189,6 +221,71 @@ export interface Store<S extends object = object> {
    * 访问 getter
    */
   getGetter(name: string): any;
+
+  /**
+   * 撤销到上一个状态快照（需配置 history）
+   *
+   * @returns 撤销后的状态；无历史可撤销时返回 null
+   */
+  undo(): S | null;
+
+  /**
+   * 重做到下一个状态快照（需配置 history）
+   *
+   * @returns 重做后的状态；无未来可重做时返回 null
+   */
+  redo(): S | null;
+
+  /**
+   * 时间旅行：跳转到任意历史快照点（需配置 history）
+   *
+   * @param index - 目标快照索引（0 = 最早历史，past.length = 当前）
+   * @returns 跳转后的状态；索引越界或已在目标点返回 null
+   */
+  travelTo(index: number): S | null;
+
+  /**
+   * 是否可撤销（需配置 history）
+   */
+  canUndo(): boolean;
+
+  /**
+   * 是否可重做（需配置 history）
+   */
+  canRedo(): boolean;
+
+  /**
+   * 获取历史快照总数（含 past/present/future，需配置 history）
+   */
+  historyCount(): number;
+
+  /**
+   * 获取历史管理器实例（高级用法：订阅历史事件、读取全部快照）
+   *
+   * @returns HistoryManager 实例；未配置 history 时返回 undefined
+   */
+  getHistory(): HistoryManagerLike<S> | undefined;
+}
+
+/**
+ * 历史管理器结构类型（避免 types.ts 依赖 history.ts 造成循环导入）
+ *
+ * StoreImpl.getHistory() 返回的 HistoryManager 满足此结构。
+ */
+export interface HistoryManagerLike<S> {
+  getCurrent(): S;
+  allSnapshots(): S[];
+  currentIndex(): number;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  totalCount(): number;
+  undo(): S | null;
+  redo(): S | null;
+  travelTo(index: number): S | null;
+  reset(initialState?: S): void;
+  setEnabled(enabled: boolean): void;
+  isEnabled(): boolean;
+  onChange(listener: (event: { type: string; state: S; index?: number }) => void): () => void;
 }
 
 /**

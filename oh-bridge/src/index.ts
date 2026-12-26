@@ -53,6 +53,11 @@ export type {
   PublishOptions,
   ChannelConfig,
   EventBusStats,
+  RecordedEvent,
+  ReplayConfig,
+  Middleware,
+  MiddlewareContext,
+  MiddlewareEntry,
 } from './types';
 
 // 导出错误类型

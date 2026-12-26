@@ -25,6 +25,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Release History
 
+### v0.3.0 (2026-12-26)
+
+🔄 In progress — 高级特性与扩展性（核心特性已落地）
+
+#### Added
+- **oh-state 状态历史（HistoryManager）**
+  - undo/redo 三段式栈（past/present/future）+ 分支丢弃语义
+  - 时间旅行 travelTo(index)：任意历史点跳转，跳转后重建 past/future
+  - 深拷贝快照隔离（JSON round-trip，嵌套引用不共享）
+  - 栈深上限可配置（默认 50，环形丢弃最旧）+ 历史事件订阅
+  - Store 集成：`history` 配置启用，状态变更自动推入（微任务合并 + 回退抑制防死循环）
+- **oh-bridge 事件回放（replay）**
+  - Channel 录制缓冲（`replay: { enabled, maxSize }`，环形丢弃最旧）
+  - 无监听器时发布的事件也录制（后订阅者可回放——聊天/行情场景核心需求）
+  - 新订阅者回放：`subscribe(event, handler, { replay: true | N })`
+  - 回放遵守 filter/once 语义；异步微任务调度不阻塞 subscribe
+- **oh-bridge 事件中间件（middleware）**
+  - publish 管道：按优先级顺序执行，可转换 payload / 短路后续（ctx.stopped）
+  - 异步中间件暂停管道直至 resolve（顺序语义保证）
+  - 中间件抛错走 handleError 策略并短路（防半转换状态扩散）
+  - useMiddleware/removeMiddleware/getMiddleware/clearMiddleware + 同名覆盖保留优先级
+  - 无中间件时保持 v0.2.x 同步语义（零开销快速路径）
+- **oh-inject 懒加载（registerLazy + resolveAsync）**
+  - 异步工厂 Provider（动态 import/远程加载/耗时初始化场景）
+  - singleton Promise 缓存：并发调用共享同一次创建，失败自动清除允许重试
+  - preload(key) 预热：提前触发创建，首次 resolveAsync 直接命中
+  - 同步 resolve 遇异步 Provider 抛明确错误（引导 resolveAsync）
+  - 异步循环依赖检测（双机制）：工厂栈直检（同步段）+ pending-based 依赖图可达性（时序无关，覆盖 await 后嵌套解析）
+
+#### Changed
+- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件、inject.md 补充懒加载
+- SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware` 配置
+- StoreDefinition 新增 `history` 配置；Provider 新增 `isAsync` 标记
+
+#### Fixed
+- oh-bridge handleError 双重调用（errorHandler='throw' 时 BridgeError 被外层 catch 重复处理 → onError 重复上报）
+- oh-persist 版本迁移永不触发缺陷（persist 未写版本标记 → 伴生键元数据 `<key>:__meta__` 方案，状态数据纯净，旧数据向后兼容）
+- oh-state HistoryManager push 栈语义（旧实现把新状态推入 past 导致 undo 弹回自身 → 改为旧 present 入 past + 清空 future）
+
+#### Metrics
+- Unit tests: **451 tests / 16 suites 全部通过**（新增 history 36 + replay 17 + middleware 15 + lazy-load 16）
+- lint / type-check 全绿
+
+#### Deferred（转入后续版本）
+- C++ NAPI 加速引擎 → 需 OpenHarmony NAPI 交叉编译工具链
+- Chrome DevTools 扩展 → 需 Remote Debugging 协议设计
+- 状态持久化插件系统 / 状态同步（跨标签页）
+- 动态模块加载 / 条件注入 / 工厂模式增强
+- 事件持久化 / 事件过滤链
+
+---
+
 ### v0.1.0 (2026-12-25)
 
 **MVP Release** ✅

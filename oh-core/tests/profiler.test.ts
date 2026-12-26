@@ -1,5 +1,5 @@
 import { ProfilerImpl } from '../src/profiler';
-import type { ProfilerAlert, ProfilerStat } from '../src/profiler-types';
+import type { ProfilerAlert } from '../src/profiler-types';
 
 /**
  * OH-Arsenal Profiler 单元测试

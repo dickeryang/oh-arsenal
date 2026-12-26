@@ -1,6 +1,7 @@
 import type { StoreDefinition, Store, PersistConfig, SubscribeOptions } from './types';
 import { StateError, StateErrorCode } from './types';
 import { ReactiveState } from './reactive';
+import { HistoryManager, type HistoryEvent } from './history';
 import { Logger } from '../../oh-core/src';
 
 /**
@@ -20,6 +21,10 @@ export class StoreImpl<S extends object> implements Store<S> {
   // 可选注入：profiler 计时源 / onError 上报（不注入时行为与 v0.1.x 一致）
   private profiler?: StoreDefinition<S>['profiler'];
   private onError?: StoreDefinition<S>['onError'];
+  // 状态历史管理器（配置 history 时启用；不配置时行为与 v0.2.x 一致）
+  private history?: HistoryManager<S>;
+  // 历史推入去重：同一次批量通知（微任务合并）只推入一次快照
+  private historyPushScheduled: boolean = false;
   
   constructor(name: string, definition: StoreDefinition<S>) {
     this.name = name;
@@ -49,6 +54,50 @@ export class StoreImpl<S extends object> implements Store<S> {
     // 可选注入：性能计时与错误上报
     this.profiler = definition.profiler;
     this.onError = definition.onError;
+    
+    // 状态历史：配置 history 时启用，初始状态入栈作为第一个快照
+    if (definition.history) {
+      this.history = new HistoryManager<S>(this.reactive.getRaw(), definition.history);
+      // 历史事件转发：undo/redo/travel 应用状态后同步 reactive 与订阅者
+      this.history.onChange((event: HistoryEvent<S>) => {
+        if (event.type === 'push') return; // push 由状态变更自动触发，无需回应用
+        // 历史回退：抑制本次变更触发的历史推入（避免回退自身入栈形成死循环）
+        this.applyingHistory = true;
+        try {
+          this.applyHistoryState(event.state);
+        } finally {
+          this.applyingHistory = false;
+        }
+      });
+      // 状态变更自动推入历史：桥接 reactive 变更通知与历史栈
+      this.reactive.onChange(() => this.scheduleHistoryPush());
+    }
+  }
+
+  // 历史回退进行中标志：抑制回退变更触发的历史推入（避免死循环）
+  private applyingHistory: boolean = false;
+
+  /**
+   * 调度历史推入（微任务合并：同一批属性变更只推入一次快照）
+   *
+   * 与 notifySubscribers 调度策略一致；历史回退（applyingHistory）期间跳过。
+   */
+  private scheduleHistoryPush(): void {
+    if (!this.history || this.applyingHistory) return;
+    if (this.historyPushScheduled) return;
+
+    this.historyPushScheduled = true;
+    const schedule =
+      typeof queueMicrotask === 'function'
+        ? queueMicrotask
+        : (fn: () => void) => setTimeout(fn, 0);
+
+    schedule(() => {
+      this.historyPushScheduled = false;
+      if (!this.history || this.applyingHistory) return;
+      // 推入当前状态快照（HistoryManager 内部深比较去重 + 深拷贝隔离）
+      this.history.push(this.reactive.getRaw());
+    });
   }
   
   /**
@@ -299,6 +348,80 @@ export class StoreImpl<S extends object> implements Store<S> {
         this.persist();
       }, 500);
     }
+  }
+
+  // ========== 状态历史 API（需配置 history） ==========
+
+  /**
+   * 应用历史状态（undo/redo/travel 回退后同步 reactive 与订阅者）
+   *
+   * 通过 reactive.replaceState 整体替换状态并触发通知调度，
+   * 历史事件监听器在 HistoryManager 内已调用本方法，此处仅做状态同步。
+   */
+  private applyHistoryState(state: S): void {
+    this.reactive.replaceState(state);
+    this.notifySubscribers();
+  }
+
+  /**
+   * 撤销到上一个状态快照
+   *
+   * @returns 撤销后的状态；无历史可撤销或未配置 history 时返回 null
+   */
+  undo(): S | null {
+    if (!this.history) return null;
+    return this.history.undo();
+  }
+
+  /**
+   * 重做到下一个状态快照
+   *
+   * @returns 重做后的状态；无未来可重做或未配置 history 时返回 null
+   */
+  redo(): S | null {
+    if (!this.history) return null;
+    return this.history.redo();
+  }
+
+  /**
+   * 时间旅行：跳转到任意历史快照点
+   *
+   * @param index - 目标快照索引（0 = 最早历史，past.length = 当前）
+   * @returns 跳转后的状态；索引越界或已在目标点返回 null
+   */
+  travelTo(index: number): S | null {
+    if (!this.history) return null;
+    return this.history.travelTo(index);
+  }
+
+  /**
+   * 是否可撤销（未配置 history 时恒为 false）
+   */
+  canUndo(): boolean {
+    return this.history?.canUndo() ?? false;
+  }
+
+  /**
+   * 是否可重做（未配置 history 时恒为 false）
+   */
+  canRedo(): boolean {
+    return this.history?.canRedo() ?? false;
+  }
+
+  /**
+   * 获取历史快照总数（含 past/present/future；未配置 history 时为 0）
+   */
+  historyCount(): number {
+    return this.history?.totalCount() ?? 0;
+  }
+
+  /**
+   * 获取历史管理器实例（高级用法：订阅历史事件、读取全部快照）
+   *
+   * @returns HistoryManager 实例；未配置 history 时返回 undefined
+   */
+  getHistory(): HistoryManager<S> | undefined {
+    return this.history;
   }
 }
 
