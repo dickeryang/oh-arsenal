@@ -34,6 +34,7 @@ export type {
   ChannelLike,
   EventBusLike,
   PersistorLike,
+  ProfilerDataSource,
 } from './devtools';
 
 // 导出类型定义（定义在 types.ts）
@@ -44,6 +45,9 @@ export type {
   ChannelSnapshot,
   EventBusSnapshot,
   PersistorSnapshot,
+  ProfilerStatSnapshot,
+  ProfilerAlertSnapshot,
+  ProfilerSnapshotData,
   DevToolsSnapshot,
   SnapshotListener,
   DevToolsConfig,

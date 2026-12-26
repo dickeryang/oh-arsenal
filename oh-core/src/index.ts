@@ -29,6 +29,12 @@ export { ErrorBoundary, createErrorBoundary, CodedError } from './error-boundary
 // 导出日志器
 export { Logger, LoggerImpl } from './logger';
 
+// 导出性能基准工具
+export { Profiler, ProfilerImpl } from './profiler';
+
+// 导出错误上报注册中心
+export { ReporterCenter, ReporterCenterImpl } from './reporter-center';
+
 // 导出类型定义
 export type {
   ErrorContext,
@@ -41,6 +47,24 @@ export type {
   LoggerConfig,
   LogEntry,
 } from './types';
+
+// 导出 Profiler 类型
+export type {
+  ProfilerConfig,
+  ProfilerRecord,
+  ProfilerStat,
+  ProfilerAlert,
+  ProfilerSnapshot,
+} from './profiler-types';
+
+// 导出 ReporterCenter 类型
+export type {
+  ErrorReportHandler,
+  ReporterRegistration,
+  ReporterEntry,
+  DispatchResult,
+  ReporterCenterConfig,
+} from './reporter-types';
 
 // 导出枚举
 export { CoreErrorCode, LogLevel } from './types';

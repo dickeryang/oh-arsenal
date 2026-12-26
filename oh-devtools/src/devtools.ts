@@ -48,6 +48,13 @@ class DevToolsImpl {
   private eventBuses: Map<string, EventBusRegistrar> = new Map();
   private persistors: Map<string, PersistorRegistrar> = new Map();
 
+  /**
+   * Profiler 数据源（鸭子类型接口，避免循环依赖 oh-core）
+   *
+   * 通过 registerProfiler() 注入，snapshot() 时自动拉取性能数据。
+   */
+  private profiler?: ProfilerDataSource;
+
   constructor(config: DevToolsConfig = {}) {
     this.config = {
       enabled: config.enabled ?? true,
@@ -152,6 +159,38 @@ class DevToolsImpl {
     this.notifyListeners();
   }
 
+  // ========== Profiler 数据源注册（oh-core） ==========
+
+  /**
+   * 注册 Profiler 数据源到 DevTools
+   *
+   * 注入后 snapshot() 自动拉取性能分析数据（modules.profiler）。
+   * 通常传入 oh-core 的全局 Profiler 单例。
+   *
+   * @param profiler - Profiler 实例（需满足 ProfilerDataSource 接口）
+   *
+   * @example
+   * ```typescript
+   * import { Profiler } from '@oh-arsenal/core';
+   * import { DevTools } from '@oh-arsenal/devtools';
+   *
+   * DevTools.registerProfiler(Profiler);
+   * ```
+   */
+  registerProfiler(profiler: ProfilerDataSource): void {
+    if (!this.config.enabled) return;
+    this.profiler = profiler;
+    this.notifyListeners();
+  }
+
+  /**
+   * 注销 Profiler 数据源
+   */
+  unregisterProfiler(): void {
+    this.profiler = undefined;
+    this.notifyListeners();
+  }
+
   // ========== 快照聚合 ==========
 
   /**
@@ -182,6 +221,24 @@ class DevToolsImpl {
     // oh-persist：所有已注册 Persistor
     if (this.persistors.size > 0) {
       modules.persist = Array.from(this.persistors.values()).map((reg) => reg.snapshot());
+    }
+
+    // oh-core Profiler：性能分析数据（已注册且启用时拉取，带错误保护）
+    if (this.profiler) {
+      try {
+        if (this.profiler.isEnabled()) {
+          const pSnap = this.profiler.snapshot();
+          modules.profiler = {
+            stats: pSnap.stats,
+            alerts: pSnap.alerts,
+            totalRecords: pSnap.totalRecords,
+            enabled: pSnap.enabled,
+            timestamp: pSnap.timestamp,
+          };
+        }
+      } catch {
+        // Profiler snapshot 抛错：静默，不影响其他模块快照
+      }
     }
 
     const snap: DevToolsSnapshot = {
@@ -324,6 +381,7 @@ class DevToolsImpl {
     this.containers.clear();
     this.eventBuses.clear();
     this.persistors.clear();
+    this.profiler = undefined;
     this.listeners.clear();
     this.history = [];
     this.disposed = true;
@@ -548,6 +606,41 @@ export interface PersistorLike {
     storageSize: number;
   };
   getConfig?(): { key?: string; adapter?: string; strategy?: string };
+}
+
+/**
+ * Profiler 数据源接口（oh-core Profiler 需满足）
+ *
+ * 鸭子类型避免循环导入 oh-core；snapshot() 时拉取性能数据。
+ */
+export interface ProfilerDataSource {
+  isEnabled(): boolean;
+  snapshot(): {
+    stats: Array<{
+      operation: string;
+      module: string;
+      count: number;
+      avgDuration: number;
+      minDuration: number;
+      maxDuration: number;
+      p95Duration: number;
+      p99Duration: number;
+      exceededCount: number;
+      lastTimestamp: number;
+    }>;
+    alerts: Array<{
+      operation: string;
+      module: string;
+      duration: number;
+      threshold: number;
+      excessRatio: number;
+      timestamp: number;
+      handled: boolean;
+    }>;
+    totalRecords: number;
+    enabled: boolean;
+    timestamp: number;
+  };
 }
 
 // ========== 全局单例 ==========

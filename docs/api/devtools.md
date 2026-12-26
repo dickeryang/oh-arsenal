@@ -8,7 +8,7 @@
 
 - [DevTools](#devtools)
 - [快照类型](#快照类型)
-- [模块注册](#模块注册)
+- [模块注册](#模块注册)（含 registerProfiler）
 - [订阅机制](#订阅机制)
 - [完整示例](#完整示例)
 - [最佳实践](#最佳实践)
@@ -199,6 +199,57 @@ const persistor = createPersistor({
 
 DevTools.registerPersistor('user', persistor);
 ```
+
+### registerProfiler()（oh-core Profiler）
+
+注册 Profiler 数据源到 DevTools。注入后 `snapshot()` 自动拉取性能分析数据（`modules.profiler`）。
+
+```typescript
+registerProfiler(profiler: ProfilerDataSource): void
+unregisterProfiler(): void
+```
+
+**ProfilerDataSource 接口**（鸭子类型，避免循环依赖 oh-core）：
+
+```typescript
+interface ProfilerDataSource {
+  isEnabled(): boolean;
+  snapshot(): {
+    stats: Array<{ operation, module, count, avgDuration, minDuration, maxDuration,
+                  p95Duration, p99Duration, exceededCount, lastTimestamp }>;
+    alerts: Array<{ operation, module, duration, threshold, excessRatio, timestamp, handled }>;
+    totalRecords: number;
+    enabled: boolean;
+    timestamp: number;
+  };
+}
+```
+
+**示例**：
+
+```typescript
+import { Profiler } from '@oh-arsenal/core';
+import { DevTools } from '@oh-arsenal/devtools';
+
+// 注入全局 Profiler 单例
+DevTools.registerProfiler(Profiler);
+
+// snapshot() 自动包含性能数据
+const snap = DevTools.snapshot();
+console.log(snap.modules.profiler);
+// {
+//   stats: [{ operation: 'resolve:database', avgDuration: 1.2, p95Duration: 2.5, ... }],
+//   alerts: [{ operation: 'slow:op', duration: 15, threshold: 5, excessRatio: 3, ... }],
+//   totalRecords: 42,
+//   enabled: true,
+// }
+```
+
+**行为说明**：
+- Profiler 未注册或 `isEnabled()=false` 时，`modules.profiler` 为 `undefined`
+- `profiler.snapshot()` 抛错静默，不影响其他模块快照
+- DevTools 禁用时 `registerProfiler` 不生效
+- `dispose()` 清理 profiler 引用
 
 ---
 

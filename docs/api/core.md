@@ -1,6 +1,6 @@
 # oh-core API 参考
 
-> 核心模块完整 API 文档 — 错误边界与分级日志
+> 核心模块完整 API 文档 — 错误边界、分级日志、性能基准与错误上报
 
 ---
 
@@ -8,6 +8,8 @@
 
 - [ErrorBoundary](#errorboundary)
 - [Logger](#logger)
+- [Profiler](#profiler)
+- [ReporterCenter](#reportercenter)
 - [类型定义](#类型定义)
 - [错误处理](#错误处理)
 - [完整示例](#完整示例)
@@ -282,6 +284,281 @@ const warnAndAbove = Logger.getHistory({ minLevel: LogLevel.warn });
 
 // 清空
 Logger.clearHistory();
+```
+
+---
+
+## Profiler
+
+### 概述
+
+`Profiler` 是性能基准工具（全局单例），提供操作计时、聚合统计（avg/min/max/P95/P99）与阈值告警。四模块共享同一实例；也可创建独立实例用于测试。
+
+### 全局实例
+
+```typescript
+import { Profiler } from '@oh-arsenal/core';
+
+// 包裹计时（推荐）
+const db = Profiler.time('resolve:database', 'inject', () => {
+  return container.resolve('database');
+});
+
+// 查看统计
+console.log(Profiler.getStats());   // ProfilerStat[]（按平均耗时降序）
+console.log(Profiler.getAlerts());  // ProfilerAlert[]
+```
+
+### 构造（高级用法）
+
+```typescript
+import { ProfilerImpl } from '@oh-arsenal/core';
+
+// 测试/多实例场景：创建独立实例（可注入确定性时钟）
+const profiler = new ProfilerImpl({
+  enabled: true,
+  defaultThreshold: 5,
+  thresholds: { 'resolve:database': 10 },
+  maxRecords: 200,
+  timeSource: () => fakeNow, // 测试注入
+});
+```
+
+**配置参数**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `boolean` | `true` | 是否启用 |
+| `defaultThreshold` | `number` | `0` | 全局默认阈值（毫秒，0 表示不告警） |
+| `thresholds` | `Record<string, number>` | `{}` | 每操作独立阈值（覆盖默认） |
+| `maxRecords` | `number` | `200` | 最大记录数（环形缓冲） |
+| `maxAlerts` | `number` | `50` | 最大告警数（环形缓冲） |
+| `onAlert` | `(alert) => void` | — | 告警回调 |
+| `recordDetail` | `boolean` | `true` | 关闭后仅保留聚合统计 |
+| `timeSource` | `() => number` | `performance.now` | 时间源（测试注入确定性时钟） |
+
+### 计时 API
+
+#### time()
+
+包裹同步操作计时。
+
+```typescript
+time<T>(operation: string, module: string, fn: () => T): T
+```
+
+**示例**：
+
+```typescript
+// 返回值透传，计时在 finally 中记录（fn 抛错也记录）
+const user = Profiler.time('resolve:user', 'inject', () => container.resolve<User>('user'));
+```
+
+#### timeAsync()
+
+异步包裹计时（自动 await）。
+
+```typescript
+async timeAsync<T>(operation: string, module: string, fn: () => Promise<T>): Promise<T>
+```
+
+**示例**：
+
+```typescript
+await Profiler.timeAsync('fetchCount', 'state', () => api.fetchCount());
+```
+
+#### start() / stop()
+
+手动计时（适用于无法包裹的场景）。
+
+```typescript
+start(operation: string, module: string): string  // 返回计时 token
+stop(token: string): void                        // 结束计时并记录
+```
+
+**示例**：
+
+```typescript
+const token = Profiler.start('persist:userStore', 'persist');
+await persistor.persist(state);
+Profiler.stop(token);
+```
+
+### 查询 API
+
+#### getStats() / getStat()
+
+```typescript
+getStats(filter?: { module?: string; operation?: string }): ProfilerStat[]
+getStat(operation: string): ProfilerStat | undefined
+```
+
+**ProfilerStat 字段**：
+
+| 字段 | 说明 |
+|------|------|
+| `count` | 采样次数 |
+| `avgDuration` | 平均耗时（毫秒） |
+| `minDuration` / `maxDuration` | 最小/最大耗时 |
+| `p95Duration` / `p99Duration` | 95/99 分位耗时（线性插值法） |
+| `exceededCount` | 超阈值次数 |
+| `lastTimestamp` | 最近采样时间戳 |
+
+**示例**：
+
+```typescript
+// 最慢的操作在前（便于定位瓶颈）
+const slowest = Profiler.getStats()[0];
+
+// 按模块过滤
+const stateStats = Profiler.getStats({ module: 'state' });
+```
+
+#### getRecords() / getAlerts()
+
+```typescript
+getRecords(filter?: { operation?: string; exceeded?: boolean }): ProfilerRecord[]
+getAlerts(unhandledOnly?: boolean): ProfilerAlert[]
+markAlertHandled(operation: string): void
+```
+
+### 阈值告警
+
+- 耗时超过阈值（`thresholds[operation] ?? defaultThreshold`）时触发 `onAlert` 回调
+- **冷却防抖**：同一 operation 在 1 秒内不重复告警（但 `exceededCount` 仍累计每次）
+- 回调抛错静默，不影响计时主流程
+- `threshold=0` 表示禁用告警
+
+### snapshot()
+
+生成 Profiler 快照（供 DevTools 消费）。
+
+```typescript
+snapshot(): ProfilerSnapshot
+```
+
+### 配置与生命周期
+
+```typescript
+configure(config: Partial<ProfilerConfig>): void  // 部分字段更新
+isEnabled(): boolean                              // 是否启用
+reset(): void                                     // 重置数据（保留配置）
+dispose(): void                                  // 重置数据并禁用
+```
+
+---
+
+## ReporterCenter
+
+### 概述
+
+`ReporterCenter` 是错误上报注册中心（全局单例），提供多 reporter 注册、优先级排序、filter 过滤、超时控制与分发历史。各模块的 ErrorBoundary 可共享此中心。
+
+### 全局实例
+
+```typescript
+import { ReporterCenter } from '@oh-arsenal/core';
+
+// 注册 Sentry reporter（高优先级）
+ReporterCenter.register({
+  name: 'sentry',
+  priority: 1,
+  handler: (report) => sentry.captureException(report),
+  filter: (r) => r.module !== 'app', // 排除应用层错误
+});
+
+// 注册控制台 reporter（低优先级，兜底）
+ReporterCenter.register({
+  name: 'console',
+  priority: 99,
+  handler: (report) => console.error('[OH-Arsenal]', report.code, report.message),
+});
+
+// 分发错误报告
+const result = await ReporterCenter.dispatch(errorReport);
+```
+
+### register()
+
+注册 reporter（同名覆盖，保留统计累计）。
+
+```typescript
+register(registration: ReporterRegistration): () => void  // 返回取消注册函数
+```
+
+**ReporterRegistration 字段**：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `name` | `string` | 必填 | 唯一标识（重复注册覆盖） |
+| `handler` | `(report) => void \| Promise<void>` | 必填 | 处理函数 |
+| `priority` | `number` | `0` | 优先级（数值越小越先执行） |
+| `filter` | `(report) => boolean` | — | 过滤条件（抛错视为不匹配） |
+| `enabled` | `boolean` | `true` | 是否启用 |
+| `timeout` | `number` | `5000` | 单 reporter 超时（毫秒） |
+
+### dispatch()
+
+分发错误报告到所有已注册 reporter。
+
+```typescript
+async dispatch(report: ErrorReport): Promise<DispatchResult>
+```
+
+**行为说明**：
+- 按优先级顺序执行；每个 reporter 独立超时控制
+- filter 不匹配或禁用的 reporter 标记为 `skipped`
+- handler 抛错标记为 `failed`；超时标记为 `timeout`
+- 单个 reporter 失败不阻断其他 reporter
+- 中心禁用时返回空结果
+
+**DispatchResult 结构**：
+
+```typescript
+interface DispatchResult {
+  report: ErrorReport;
+  results: Array<{
+    name: string;
+    status: 'success' | 'failed' | 'skipped' | 'timeout';
+    duration?: number;
+    error?: string;
+  }>;
+  totalDuration: number;
+  timestamp: number;
+}
+```
+
+### 管理 API
+
+```typescript
+unregister(name: string): boolean              // 注销 reporter
+getReporters(): ReporterEntry[]                // 已注册列表（按优先级排序）
+hasReporter(name: string): boolean                // 检查注册
+setReporterEnabled(name: string, enabled: boolean): void  // 启用/禁用
+getDispatchHistory(filter?): DispatchResult[]  // 分发历史
+clearDispatchHistory(): void                   // 清空历史
+configure(config: Partial<ReporterCenterConfig>): void
+dispose(): void                               // 注销所有并清空历史
+```
+
+**历史过滤语义**：
+- `reporterName`：仅匹配该 reporter **实际处理**（success/failed/timeout）的分发，skipped 不算
+- `status`：仅匹配含该状态结果的分发
+
+### 与 ErrorBoundary 集成
+
+```typescript
+import { createErrorBoundary, ReporterCenter } from '@oh-arsenal/core';
+
+// ErrorBoundary 的 reporter 直接接入 ReporterCenter
+const boundary = createErrorBoundary({
+  module: 'inject',
+  reporter: (report) => ReporterCenter.dispatch(report),
+});
+
+boundary.guard(() => container.resolve('db'), { operation: 'resolve:db' });
+// 错误自动经 ReporterCenter 分发到所有注册的 reporter
 ```
 
 ---

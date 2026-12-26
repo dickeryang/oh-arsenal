@@ -46,23 +46,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-### v0.2.0 (2026-12-25)
+### v0.2.0 (2026-12-26)
 
-✅ Released alongside v0.1.0 (four modules shipped together in MVP cycle)
+✅ Released — 性能优化与开发者体验提升
 
 #### Added
-- oh-bridge MVP (EventBus, Channel, Subscribe)
-- Basic API documentation
-- Type-safe event system
-- Lifecycle-aware subscriptions
+- **oh-core 核心模块**
+  - ErrorBoundary 错误边界（guard/guardAsync/report + 恢复策略 + 环形缓冲记录）
+  - Logger 分级日志（silent/error/warn/info/debug + scope 作用域 + 历史过滤）
+  - **Profiler 性能基准工具**（time/timeAsync/start-stop 计时 + avg/min/max/P95/P99 聚合统计 + 阈值告警冷却防抖）
+  - **ReporterCenter 错误上报注册中心**（多 reporter 优先级排序 + filter 过滤 + 超时控制 + 分发历史）
+  - timeSource 依赖注入（测试确定性时钟，生产 performance.now）
+- **oh-devtools 开发者工具**
+  - DevTools 单例注册表（Store/Container/EventBus/Persistor 四类注册器）
+  - **Profiler 数据快照接入**（registerProfiler + snapshot 自动拉取性能数据）
+  - 快照订阅机制 + 自动刷新（可选）
+- **samples/devtools-panel**：ArkTS 状态可视化面板组件（四模块页签 + 性能分析页 + 空状态引导）
+- 四模块全部 console 调用迁移到 Logger（21 处，可开关/分级/前缀）
 
 #### Changed
-- Improved documentation structure
+- API 文档新增 core.md（502 行）、devtools.md（518 行）
+- 文档站侧边栏 + API tab 扩展至 6 个模块入口
+
+#### Fixed
+- ErrorBoundary.subscribe 立即调用无错误保护 → 加 try/catch
+- DevTools dispose 后 snapshot 仍污染历史 → 加 disposed 标志
+- ReporterCenter reporterName 历史过滤误含 skipped → 仅匹配实际处理
+- store.ts persist/load 方法日志错位（编辑冲突导致）
 
 #### Metrics
-- Unit test coverage: 70%+
-- Sample: 2 (Counter, Todo List)
-- Lines of code: 2500+
+- Unit tests: **235 tests / 12 suites 全部通过**（oh-core 98 + oh-devtools 33 + 四模块 104）
+- lint / type-check / build 全绿
+- 新增代码：oh-core ~1,800 行 + oh-devtools ~700 行 + 测试 ~1,400 行
+
+#### Deferred（v0.2.0 未完成项，转入后续版本）
+- C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 需 OpenHarmony NAPI 工具链，转入 v0.3.0
+- Chrome DevTools 扩展（Remote Debugging 协议）→ 转入 v0.3.0
 
 ---
 

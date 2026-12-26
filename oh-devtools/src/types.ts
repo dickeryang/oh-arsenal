@@ -110,6 +110,64 @@ export interface PersistorSnapshot {
 }
 
 /**
+ * Profiler 性能快照（oh-core Profiler 消费）
+ *
+ * 与 oh-core ProfilerSnapshot 结构对齐，避免跨模块类型依赖。
+ */
+export interface ProfilerStatSnapshot {
+  /** 操作标识 */
+  operation: string;
+  /** 来源模块 */
+  module: string;
+  /** 采样次数 */
+  count: number;
+  /** 平均耗时（毫秒） */
+  avgDuration: number;
+  /** 最小耗时（毫秒） */
+  minDuration: number;
+  /** 最大耗时（毫秒） */
+  maxDuration: number;
+  /** P95 耗时（毫秒） */
+  p95Duration: number;
+  /** P99 耗时（毫秒） */
+  p99Duration: number;
+  /** 超阈值次数 */
+  exceededCount: number;
+  /** 最近采样时间戳 */
+  lastTimestamp: number;
+}
+
+export interface ProfilerAlertSnapshot {
+  /** 操作标识 */
+  operation: string;
+  /** 来源模块 */
+  module: string;
+  /** 触发的耗时（毫秒） */
+  duration: number;
+  /** 阈值（毫秒） */
+  threshold: number;
+  /** 超出倍数 */
+  excessRatio: number;
+  /** 告警时间戳 */
+  timestamp: number;
+  /** 是否已处理 */
+  handled: boolean;
+}
+
+export interface ProfilerSnapshotData {
+  /** 全局聚合统计（按 operation 分组，按平均耗时降序） */
+  stats: ProfilerStatSnapshot[];
+  /** 最近告警列表（最新在后） */
+  alerts: ProfilerAlertSnapshot[];
+  /** 总采样次数 */
+  totalRecords: number;
+  /** 是否启用 */
+  enabled: boolean;
+  /** 快照时间戳 */
+  timestamp: number;
+}
+
+/**
  * DevTools 全局快照（聚合所有已注册模块）
  */
 export interface DevToolsSnapshot {
@@ -119,6 +177,8 @@ export interface DevToolsSnapshot {
     state?: StoreSnapshot[];
     bridge?: EventBusSnapshot;
     persist?: PersistorSnapshot[];
+    /** 性能分析数据（Profiler 已启用时包含） */
+    profiler?: ProfilerSnapshotData;
   };
   /** 快照生成时间戳 */
   timestamp: number;

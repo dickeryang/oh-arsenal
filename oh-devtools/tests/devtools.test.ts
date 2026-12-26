@@ -5,6 +5,7 @@ import type {
   EventBusLike,
   ChannelLike,
   PersistorLike,
+  ProfilerDataSource,
 } from '../src/devtools';
 
 /**
@@ -517,6 +518,144 @@ describe('DevTools', () => {
       listener.mockClear();
       jest.advanceTimersByTime(1000);
       expect(listener).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Profiler 数据源接入', () => {
+    /**
+     * Mock Profiler（模拟 oh-core Profiler 的 ProfilerDataSource 接口）
+     */
+    class MockProfiler implements ProfilerDataSource {
+      constructor(
+        public enabledValue: boolean,
+        private statsData: Array<{
+          operation: string;
+          module: string;
+          count: number;
+          avgDuration: number;
+          minDuration: number;
+          maxDuration: number;
+          p95Duration: number;
+          p99Duration: number;
+          exceededCount: number;
+          lastTimestamp: number;
+        }> = [],
+        private alertsData: Array<{
+          operation: string;
+          module: string;
+          duration: number;
+          threshold: number;
+          excessRatio: number;
+          timestamp: number;
+          handled: boolean;
+        }> = []
+      ) {}
+
+      isEnabled(): boolean {
+        return this.enabledValue;
+      }
+
+      snapshot() {
+        return {
+          stats: this.statsData,
+          alerts: this.alertsData,
+          totalRecords: this.statsData.length,
+          enabled: this.enabledValue,
+          timestamp: Date.now(),
+        };
+      }
+    }
+
+    it('should include profiler data in snapshot when registered', () => {
+      const profiler = new MockProfiler(true, [
+        { operation: 'resolve:db', module: 'inject', count: 5, avgDuration: 1.2, minDuration: 0.5, maxDuration: 3, p95Duration: 2.5, p99Duration: 2.9, exceededCount: 0, lastTimestamp: Date.now() },
+      ]);
+      devtools.registerProfiler(profiler);
+
+      const snap = devtools.snapshot();
+
+      expect(snap.modules.profiler).toBeDefined();
+      expect(snap.modules.profiler!.enabled).toBe(true);
+      expect(snap.modules.profiler!.stats).toHaveLength(1);
+      expect(snap.modules.profiler!.stats[0].operation).toBe('resolve:db');
+      expect(snap.modules.profiler!.totalRecords).toBe(1);
+    });
+
+    it('should exclude profiler data when not registered', () => {
+      const snap = devtools.snapshot();
+
+      expect(snap.modules.profiler).toBeUndefined();
+    });
+
+    it('should exclude profiler data when profiler disabled', () => {
+      const profiler = new MockProfiler(false);
+      devtools.registerProfiler(profiler);
+
+      const snap = devtools.snapshot();
+
+      // 注册了但 isEnabled()=false → modules.profiler 仍为 undefined
+      expect(snap.modules.profiler).toBeUndefined();
+    });
+
+    it('should unregister profiler on unregisterProfiler()', () => {
+      const profiler = new MockProfiler(true);
+      devtools.registerProfiler(profiler);
+      expect(devtools.snapshot().modules.profiler).toBeDefined();
+
+      devtools.unregisterProfiler();
+
+      expect(devtools.snapshot().modules.profiler).toBeUndefined();
+    });
+
+    it('should clear profiler reference on dispose()', () => {
+      const profiler = new MockProfiler(true);
+      devtools.registerProfiler(profiler);
+
+      devtools.dispose();
+
+      // dispose 后 snapshot 仍可调用，但 profiler 数据不应出现
+      const snap = devtools.snapshot();
+      expect(snap.modules.profiler).toBeUndefined();
+    });
+
+    it('should not break snapshot when profiler.snapshot() throws', () => {
+      const brokenProfiler = {
+        isEnabled: () => true,
+        snapshot: () => {
+          throw new Error('profiler broken');
+        },
+      };
+      devtools.registerProfiler(brokenProfiler);
+      devtools.registerStore('counter', new MockStore({ count: 0 }));
+
+      // Profiler 抛错不应影响其他模块快照
+      expect(() => devtools.snapshot()).not.toThrow();
+      const snap = devtools.snapshot();
+      expect(snap.modules.state).toHaveLength(1);
+      expect(snap.modules.profiler).toBeUndefined();
+    });
+
+    it('should include profiler alerts in snapshot', () => {
+      const profiler = new MockProfiler(true, [], [
+        { operation: 'slow:op', module: 'state', duration: 15, threshold: 5, excessRatio: 3, timestamp: Date.now(), handled: false },
+      ]);
+      devtools.registerProfiler(profiler);
+
+      const snap = devtools.snapshot();
+
+      expect(snap.modules.profiler!.alerts).toHaveLength(1);
+      expect(snap.modules.profiler!.alerts[0].operation).toBe('slow:op');
+      expect(snap.modules.profiler!.alerts[0].excessRatio).toBe(3);
+    });
+
+    it('should not register profiler when devtools disabled', () => {
+      devtools.dispose();
+      devtools = new DevToolsImpl({ enabled: false });
+
+      const profiler = new MockProfiler(true);
+      devtools.registerProfiler(profiler);
+
+      expect(devtools.snapshot().modules.profiler).toBeUndefined();
     });
   });
 });
