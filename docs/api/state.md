@@ -9,6 +9,7 @@
 - [defineStore](#definestore)
 - [Store](#store)
 - [状态历史（undo/redo + 时间旅行）](#状态历史undoredotime-travel)
+- [状态同步（跨标签页）](#状态同步跨标签页)
 - [ReactiveState](#reactivestate)
 - [@UseStore](#usestore)
 - [完整示例](#完整示例)
@@ -446,8 +447,214 @@ interface HistoryEvent<T> {
 - **深拷贝隔离**：快照为 JSON round-trip 深拷贝，外部修改原对象/返回副本不影响历史栈
 - **分支丢弃**：undo 后推入新变更会清空 future（与 Redux DevTools 语义一致）
 - **深比较去重**：与当前快照深比较相同则跳过推入（避免无变更入栈）
-- **自动推入**：状态变更经微任务合并调度（同批属性变更只推入一次）；历史回退期间抑制推入（防死循环）
+- **自动推入**：状态变更经微任务合并调度（同批属性变更只推入一次）；历史回退期间抑制推入（防死循环）；远端同步应用期间抑制推入（远端变更非本地操作，不污染 undo 历史）
 - **订阅者通知**：undo/redo/travel 回退状态后自动通知订阅者（复用 notifySubscribers 调度）
+
+---
+
+## 状态同步（跨标签页）
+
+### 概述
+
+配置 `sync` 后 Store 启用跨标签页/跨窗口状态同步：本地变更广播到远端（其他标签页），远端变更自动应用（回环抑制 + 序列去重由 SyncManager 内建）。
+
+通过可注入的 SyncBridge 抽象传输层（StorageEvent/BroadcastChannel/WebSocket 均可），不耦合具体通信机制。
+
+不配置 `sync` 时行为与 v0.2.x 完全一致（零开销）。
+
+### 启用同步
+
+```typescript
+import { defineStore, SyncManager, StorageEventBridge } from '@oh-arsenal/state';
+
+// 1. 创建同步管理器（浏览器跨标签页：localStorage + storage 事件）
+const syncManager = new SyncManager({
+  bridge: new StorageEventBridge({
+    storage: window.localStorage,  // 跨标签页持久存储
+    eventTarget: window,             // 监听 storage 事件
+  }),
+});
+
+// 2. Store 配置 sync
+const store = defineStore('counter', {
+  state: () => ({ count: 0 }),
+  actions: {
+    increment(this: any) { this.state.count++; },
+  },
+  sync: { manager: syncManager },
+});
+
+// 本地 increment → 广播到远端；远端变更 → 自动应用到本地
+store.callAction('increment');
+```
+
+**SyncConfigShape**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `manager` | `SyncManagerLike` | 必填 | 同步管理器实例（决定传输机制） |
+| `broadcastLocal` | `boolean` | `true` | 是否广播本地变更（false 时单向同步：仅接收远端） |
+| `applyStrategy` | `'replace' \| 'merge'` | `'replace'` | 远端变更应用策略（replace 整体替换 / merge 浅合并） |
+
+### SyncManager
+
+#### 构造与配置
+
+```typescript
+import { SyncManager, createSyncManager } from '@oh-arsenal/state';
+
+const manager = new SyncManager({
+  bridge: myBridge,        // 必填：传输层实现
+  enabled: true,            // 是否启用（默认 true；生产可禁用）
+  dedupeWindow: 5000,      // 去重窗口（毫秒，默认 5000；0 不去重）
+  maxSequenceHistory: 100, // 序列记录上限（默认 100，环形丢弃最旧）
+});
+
+// 或工厂函数
+const manager = createSyncManager({ bridge: myBridge });
+```
+
+#### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `registerStore(store, handlers)` | 注册 Store 同步（getState/applyState 回调） |
+| `unregisterStore(store)` | 注销 Store 同步 |
+| `hasStore(store)` | 检查 Store 是否已注册 |
+| `broadcastStateChange(store, state)` | 广播本地状态变更到远端 |
+| `requestSync(store)` | 请求远端状态（远端自动响应 sync-response） |
+| `respondToSyncRequest(store)` | 响应同步请求（发送当前状态） |
+| `onSyncEvent(listener)` | 订阅同步事件（诊断/UI 提示） |
+| `getSenderId()` | 获取发送者标识（诊断用） |
+| `isEnabled()` | 是否已启用 |
+| `setEnabled(enabled)` | 启用/禁用同步 |
+| `dispose()` | 销毁（清理 bridge 订阅、注册表、序列记录） |
+
+**StoreSyncHandlers**（registerStore 回调）：
+
+```typescript
+interface StoreSyncHandlers {
+  getState: () => Record<string, unknown> | undefined;  // 读取当前状态（sync-response 用）
+  applyState: (state: Record<string, unknown>) => void; // 应用远端状态到本地
+}
+```
+
+#### 同步事件类型
+
+| 事件 | 触发时机 |
+|------|---------|
+| `local-broadcast` | 本地状态变更广播后 |
+| `remote-change` | 远端状态变更应用后 |
+| `sync-request` | 收到远端同步请求 |
+| `sync-response` | 发送同步响应后 |
+| `error` | bridge 发布失败 / applyState 抛错 |
+
+```typescript
+manager.onSyncEvent((event) => {
+  console.log(event.type, event.store, event.detail);
+});
+```
+
+### SyncBridge（传输层抽象）
+
+实现者负责消息的跨上下文传输；SyncManager 通过此接口广播与接收，不耦合具体通信机制。
+
+```typescript
+interface SyncBridge {
+  publish(message: SyncMessage): void | Promise<void>;       // 发布消息到远端
+  subscribe(callback: (msg: SyncMessage) => void): () => void; // 订阅消息接收
+  dispose(): void | Promise<void>;                           // 清理传输资源
+}
+```
+
+**SyncMessage 信封结构**：
+
+```typescript
+interface SyncMessage<S = any> {
+  type: 'state-change' | 'sync-request' | 'sync-response' | 'ping';
+  store: string;           // Store 名称
+  senderId: string;        // 发送者标识（回环抑制用）
+  state?: Partial<S>;     // 状态数据（深拷贝快照）
+  timestamp: number;       // 时间戳（乱序检测）
+  sequence: number;       // 序列号（单调递增，去重用）
+}
+```
+
+### StorageEventBridge（内置浏览器桥）
+
+基于 localStorage + storage 事件的跨标签页同步（浏览器环境内置实现）。
+
+```typescript
+import { StorageEventBridge, createStorageEventBridge } from '@oh-arsenal/state';
+
+// 浏览器环境
+const bridge = new StorageEventBridge({
+  storage: window.localStorage,  // StorageLike（localStorage/sessionStorage/自定义）
+  storageKey: 'oh-arsenal:sync', // 存储键名（默认，多应用共存时隔离）
+  eventTarget: window,             // EventTargetLike（window / 自定义）
+});
+
+// 或工厂函数
+const bridge = createStorageEventBridge({ storage: window.localStorage, eventTarget: window });
+```
+
+**回环抑制（双重保障）**：
+1. 浏览器语义：storage 事件不触发于设置存储的当前标签页（天然避免本标签页回环）
+2. SyncManager senderId 过滤：同进程多实例/测试环境兜底
+
+**Node 测试辅助**（内存存储 + 自定义事件目标）：
+
+```typescript
+import { createMemoryStorage, createMemoryEventTarget, StorageEventBridge } from '@oh-arsenal/state';
+
+const storage = createMemoryStorage();       // StorageLike 内存实现
+const target = createMemoryEventTarget();    // EventTargetLike + triggerStorageEvent
+const bridge = new StorageEventBridge({ storage, eventTarget: target });
+
+// 测试：模拟其他标签页写入
+target.triggerStorageEvent({ key: 'oh-arsenal:sync', newValue: JSON.stringify(msg) });
+```
+
+| 辅助函数 | 说明 |
+|---------|------|
+| `createMemoryStorage()` | StorageLike 内存实现（getItem/setItem/removeItem/clear/size） |
+| `createMemoryEventTarget()` | EventTargetLike + triggerStorageEvent 手动触发 + listenerCount |
+
+### 自定义 bridge（WebSocket/BroadcastChannel）
+
+```typescript
+// WebSocket 桥示例
+const wsBridge: SyncBridge = {
+  publish: (msg) => ws.send(JSON.stringify(msg)),
+  subscribe: (cb) => {
+    const handler = (e) => cb(JSON.parse(e.data));
+    ws.addEventListener('message', handler);
+    return () => ws.removeEventListener('message', handler);
+  },
+  dispose: () => ws.close(),
+};
+
+// BroadcastChannel 桥示例
+const bc = new BroadcastChannel('oh-sync');
+const bcBridge: SyncBridge = {
+  publish: (msg) => bc.postMessage(msg),
+  subscribe: (cb) => { bc.addEventListener('message', (e) => cb(e.data)); return () => {}; },
+  dispose: () => bc.close(),
+};
+```
+
+### 行为说明
+
+- **回环抑制**：消息携带 senderId，远端收到自己发出的消息时忽略（防 A→B→A 回环）；Store 应用远端状态期间（applyingRemote）不广播本地变更（双重抑制）
+- **序列去重**：同 sender+sequence 在 dedupeWindow 内去重（防广播风暴与重复应用）；环形缓冲限制历史数
+- **微任务合并**：本地状态变更经微任务合并调度（同批属性变更只广播一次）
+- **远端应用策略**：replace（整体替换，默认）/ merge（浅合并 Object.assign 语义）
+- **远端变更不推入历史**：其他标签页的变更非本地用户操作，不污染 undo 历史（applyingRemote 期间 scheduleHistoryPush 跳过）
+- **远端变更通知订阅者**：应用远端状态后触发 notifySubscribers（订阅者感知跨标签页同步）
+- **sync-request/response**：新标签页可 requestSync 请求已有标签页的当前状态（自动响应）
+- **bridge 容错**：publish/dispose 失败静默（传输层错误不中断业务）；applyState 抛错记录 error 事件不中断其他 Store
+- **禁用透传**：setEnabled(false) 或 dispose 后广播透传（不发送）；重新启用恢复 bridge 订阅
+- **消息完整性**：无 type/store 或 state-change 无 state 的消息忽略；ping 消息无操作（保活/诊断用）
 
 ---
 

@@ -84,11 +84,11 @@
 **目标**：高级特性与扩展性
 
 **已完成功能**：
-- [x] **高级状态管理（部分）**
+- [x] **高级状态管理（全部）**
   - [x] 状态历史（undo/redo）—— HistoryManager 三段式栈 + 深拷贝隔离
   - [x] 状态时间旅行（time travel）—— travelTo(index) 任意历史点跳转
   - [x] 状态持久化插件系统 —— PluginManager 6 阶段管道 + 5 内置插件（过滤/迁移/防抖/加密/压缩）+ Store persistor 委托
-  - [ ] 状态同步（跨标签页）（待开始）
+  - [x] 状态同步（跨标签页）—— SyncBridge 传输抽象 + SyncManager（回环抑制/序列去重）+ StorageEventBridge 内置浏览器桥 + Store sync 集成
 
 - [x] **高级依赖注入（部分）**
   - [x] 懒加载支持—— registerLazy + resolveAsync（异步工厂 + singleton Promise 缓存 + preload 预热）

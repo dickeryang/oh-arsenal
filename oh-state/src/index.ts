@@ -23,6 +23,13 @@ export { StoreImpl, defineStore } from './store';
 export { ReactiveState, createReactiveState } from './reactive';
 export { HistoryManager } from './history';
 
+// 导出状态同步
+export { SyncManager, createSyncManager } from './sync-manager';
+export type { StoreSyncHandlers } from './sync-manager';
+export { StorageEventBridge, createStorageEventBridge, createMemoryStorage, createMemoryEventTarget } from './storage-event-bridge';
+export type { StorageLike, StorageEventBridgeConfig, EventTargetLike } from './storage-event-bridge';
+export type { SyncBridge, SyncMessage, SyncManagerConfig, SyncEvent, SyncEventType } from './sync-types';
+
 // 导出类型定义
 export type {
   StoreDefinition,
@@ -33,6 +40,9 @@ export type {
   UnsubscribeFn,
   HistoryConfigShape,
   HistoryManagerLike,
+  SyncConfigShape,
+  SyncManagerLike,
+  StoreSyncHandlersLike,
 } from './types';
 
 // 导出历史类型

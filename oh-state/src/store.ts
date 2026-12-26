@@ -1,4 +1,4 @@
-import type { StoreDefinition, Store, PersistConfig, SubscribeOptions, PersistorLike } from './types';
+import type { StoreDefinition, Store, PersistConfig, SubscribeOptions, PersistorLike, SyncConfigShape, StoreSyncHandlersLike } from './types';
 import { StateError, StateErrorCode } from './types';
 import { ReactiveState } from './reactive';
 import { HistoryManager, type HistoryEvent } from './history';
@@ -27,6 +27,12 @@ export class StoreImpl<S extends object> implements Store<S> {
   private historyPushScheduled: boolean = false;
   // 持久化委托（persist.persistor 工厂注入时启用；不注入时内置简化持久化与 v0.2.x 一致）
   private persistor?: PersistorLike;
+  // 状态同步（sync.manager 注入时启用；不配置时行为与 v0.2.x 一致）
+  private syncConfig?: SyncConfigShape;
+  // 同步回环抑制：应用远端状态期间标记，避免广播自身触发的变更（防回环）
+  private applyingRemote: boolean = false;
+  // 同步广播去重：同一次批量通知（微任务合并）只广播一次
+  private syncBroadcastScheduled: boolean = false;
   
   constructor(name: string, definition: StoreDefinition<S>) {
     this.name = name;
@@ -80,6 +86,81 @@ export class StoreImpl<S extends object> implements Store<S> {
       // 状态变更自动推入历史：桥接 reactive 变更通知与历史栈
       this.reactive.onChange(() => this.scheduleHistoryPush());
     }
+
+    // 状态同步：sync.manager 注入时启用（注册到 SyncManager + 桥接状态变更广播）
+    if (definition.sync?.manager) {
+      this.syncConfig = definition.sync;
+      // 注册 Store 同步处理器到 SyncManager（getState/applyState 回调）
+      definition.sync.manager.registerStore(this.name, this.buildSyncHandlers());
+      // 状态变更自动广播：桥接 reactive 变更通知与同步广播（微任务合并 + 回环抑制）
+      this.reactive.onChange(() => this.scheduleSyncBroadcast());
+    }
+  }
+
+  /**
+   * 构建 Store 同步处理器（内部方法，注册到 SyncManager 用）
+   *
+   * getState：读取当前状态快照（sync-response 响应用）。
+   * applyState：应用远端状态到本地（回环抑制 + 应用策略）。
+   */
+  private buildSyncHandlers(): StoreSyncHandlersLike {
+    return {
+      getState: (): Record<string, unknown> | undefined => {
+        // 深拷贝当前状态（隔离后续变更；SyncManager 内部也会深拷贝传输，双重保险）
+        try {
+          return JSON.parse(JSON.stringify(this.reactive.getRaw())) as Record<string, unknown>;
+        } catch {
+          // 不可序列化状态：浅拷贝兜底
+          return { ...this.reactive.getRaw() } as Record<string, unknown>;
+        }
+      },
+      applyState: (state: Record<string, unknown>): void => {
+        // 回环抑制：应用远端状态期间标记，避免广播自身触发的变更（防 A→B→A 回环）
+        this.applyingRemote = true;
+        try {
+          if (this.syncConfig?.applyStrategy === 'merge') {
+            // merge 策略：远端状态浅合并到本地（Object.assign 语义）
+            this.reactive.batchUpdate(state as Partial<S>);
+          } else {
+            // replace 策略（默认）：远端状态整体替换本地
+            this.reactive.replaceState(state as S);
+          }
+        } finally {
+          this.applyingRemote = false;
+        }
+        // 应用远端状态后通知订阅者（不推入历史——远端变更非本地用户操作；不广播——避免回环）
+        this.notifySubscribers();
+      },
+    };
+  }
+
+  /**
+   * 调度同步广播（微任务合并：同一批属性变更只广播一次）
+   *
+   * 与 notifySubscribers 调度策略一致；回环抑制（applyingRemote）期间跳过——
+   * 远端变更应用触发的 reactive 变更不应再广播（防 A→B→A 回环）。
+   */
+  private scheduleSyncBroadcast(): void {
+    if (!this.syncConfig?.manager) return;
+    // 回环抑制：应用远端状态期间的变更不广播
+    if (this.applyingRemote) return;
+    // 单向同步：broadcastLocal=false 时不广播本地变更
+    if (this.syncConfig.broadcastLocal === false) return;
+    if (this.syncBroadcastScheduled) return;
+
+    this.syncBroadcastScheduled = true;
+    const schedule =
+      typeof queueMicrotask === 'function'
+        ? queueMicrotask
+        : (fn: () => void) => setTimeout(fn, 0);
+
+    schedule(() => {
+      this.syncBroadcastScheduled = false;
+      if (!this.syncConfig?.manager) return;
+      if (this.applyingRemote) return;
+      // 广播当前状态到远端（SyncManager 内部深拷贝传输 + senderId 回环抑制）
+      this.syncConfig.manager.broadcastStateChange(this.name, this.reactive.getRaw() as Record<string, unknown>);
+    });
   }
 
   // 历史回退进行中标志：抑制回退变更触发的历史推入（避免死循环）
@@ -88,10 +169,12 @@ export class StoreImpl<S extends object> implements Store<S> {
   /**
    * 调度历史推入（微任务合并：同一批属性变更只推入一次快照）
    *
-   * 与 notifySubscribers 调度策略一致；历史回退（applyingHistory）期间跳过。
+   * 与 notifySubscribers 调度策略一致；以下两种场景跳过：
+   * - 历史回退（applyingHistory）：undo/redo/travel 回退的状态不重新入栈（避免死循环）
+   * - 远端同步应用（applyingRemote）：其他标签页的变更非本地用户操作，不污染 undo 历史
    */
   private scheduleHistoryPush(): void {
-    if (!this.history || this.applyingHistory) return;
+    if (!this.history || this.applyingHistory || this.applyingRemote) return;
     if (this.historyPushScheduled) return;
 
     this.historyPushScheduled = true;
@@ -102,7 +185,7 @@ export class StoreImpl<S extends object> implements Store<S> {
 
     schedule(() => {
       this.historyPushScheduled = false;
-      if (!this.history || this.applyingHistory) return;
+      if (!this.history || this.applyingHistory || this.applyingRemote) return;
       // 推入当前状态快照（HistoryManager 内部深比较去重 + 深拷贝隔离）
       this.history.push(this.reactive.getRaw());
     });

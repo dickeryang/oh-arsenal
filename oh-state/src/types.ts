@@ -67,6 +67,83 @@ export interface StoreDefinition<S extends object = object> {
    * ```
    */
   history?: HistoryConfigShape;
+
+  /**
+   * 状态同步配置（可选，跨标签页/跨窗口同步）
+   *
+   * 配置后 Store 启用状态同步：本地变更广播到远端（其他标签页），
+   * 远端变更自动应用（回环抑制 + 序列去重由 SyncManager 内建）。
+   *
+   * 依赖 SyncManager 实例（应用层创建并注入，避免 oh-state 直接依赖传输层）。
+   * 不配置时行为与 v0.2.x 完全一致（零开销）。
+   *
+   * @example
+   * ```typescript
+   * // 应用层：创建同步管理器（浏览器跨标签页）
+   * import { SyncManager, StorageEventBridge } from '@oh-arsenal/state';
+   * const syncManager = new SyncManager({
+   *   bridge: new StorageEventBridge({ storage: localStorage, eventTarget: window }),
+   * });
+   *
+   * // Store 配置 sync
+   * const store = defineStore('counter', {
+   *   state: () => ({ count: 0 }),
+   *   sync: { manager: syncManager },
+   * });
+   * // 本地 increment → 广播到远端；远端变更 → 自动应用
+   * ```
+   */
+  sync?: SyncConfigShape;
+}
+
+/**
+ * 同步配置形状（结构类型，避免 types.ts 依赖 sync-manager 造成循环导入）
+ *
+ * SyncManager 实例满足此结构；Store 通过鸭子类型消费。
+ */
+export interface SyncConfigShape {
+  /**
+   * 同步管理器实例（必填）
+   *
+   * 应用层创建（决定传输机制：StorageEventBridge/BroadcastChannel/WebSocket）。
+   * Store 注册到此管理器并桥接状态变更广播。
+   */
+  manager: SyncManagerLike;
+
+  /**
+   * 是否广播本地状态变更（默认 true）
+   *
+   * false 时：Store 仅接收远端变更（applyState），不主动广播（单向同步场景）。
+   */
+  broadcastLocal?: boolean;
+
+  /**
+   * 远端变更应用策略
+   * - `replace`（默认）：远端状态整体替换本地（batchUpdate）
+   * - `merge`：远端状态浅合并到本地（Object.assign 语义）
+   */
+  applyStrategy?: 'replace' | 'merge';
+}
+
+/**
+ * 同步管理器形状（结构类型，避免 types.ts 依赖 sync-manager 造成循环导入）
+ *
+ * SyncManager 实例满足此结构；Store 通过鸭子类型消费。
+ */
+export interface SyncManagerLike {
+  registerStore(store: string, handlers: StoreSyncHandlersLike): void;
+  unregisterStore(store: string): boolean;
+  broadcastStateChange(store: string, state: Record<string, unknown>): void;
+}
+
+/**
+ * Store 同步处理器形状（结构类型）
+ *
+ * Store 注册到 SyncManager 时提供此回调集。
+ */
+export interface StoreSyncHandlersLike {
+  getState: () => Record<string, unknown> | undefined;
+  applyState: (state: Record<string, unknown>) => void;
 }
 
 /**

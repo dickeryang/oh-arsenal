@@ -86,11 +86,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 缓存策略：cachePolicy（cache/no-cache/lazy-cache），no-cache 覆盖 singleton 默认缓存
   - 工厂组合：decorateFactory 装饰器组合（d1(d2(base)) 从外到内）+ 内置 memoizeFactory/validateFactory/wrapFactoryErrors
   - 组合工厂可直接注册（与 Container singleton 缓存/记忆化可叠加）
+- **oh-state 状态同步（跨标签页）**
+  - SyncBridge 传输层抽象：publish/subscribe/dispose（StorageEvent/BroadcastChannel/WebSocket 均可注入，不耦合具体通信机制）
+  - SyncManager 核心：Store 注册表 + 状态广播 + 回环抑制（senderId 过滤 + applyingRemote 双重抑制）+ 序列去重（dedupeWindow 窗口）+ sync-request/response + 事件订阅
+  - StorageEventBridge 内置浏览器桥：localStorage + storage 事件（天然回环抑制：当前标签页不触发自己的 storage 事件）+ senderId 兜底
+  - Store 集成：sync 配置（manager/broadcastLocal/applyStrategy）——本地变更微任务合并广播、远端变更 replace/merge 应用、订阅者通知、不推入历史
+  - Node 测试辅助：createMemoryStorage/createMemoryEventTarget（StorageLike/EventTargetLike 内存实现 + triggerStorageEvent）
+  - 自定义 bridge 示例文档（WebSocket/BroadcastChannel）
 
 #### Changed
-- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载/条件注入/工厂增强、persist.md 补充插件系统
+- API 文档：state.md 补充历史 API/状态同步、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载/条件注入/工厂增强、persist.md 补充插件系统
 - SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware`/`eventPersistence`/`filters` 配置
-- StoreDefinition 新增 `history` 配置；Provider 新增 `isAsync`/`factoryArgs`/`cachePolicy` 标记
+- StoreDefinition 新增 `history`/`sync` 配置；Provider 新增 `isAsync`/`factoryArgs`/`cachePolicy` 标记
 - oh-state PersistConfig 新增 `delay`/`plugins`/`persistor` 字段；oh-persist PersistConfig 新增 `plugins` 字段
 - BridgeErrorCode 新增 `PERSIST_FAILED` 枚举值
 - register/registerConditional 签名扩展（factoryArgs/cachePolicy 可选参数，向后兼容）
@@ -103,9 +110,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **oh-bridge publish 双重录制缺陷**（!hasPipeline + with-listener + replay.enabled 时 recordEvent 在早退块与同步路径各执行一次 → 移除同步路径重复录制，早退块统一录制）
 - **oh-bridge eventPersistence 独立录制门控缺口**（recordEvent 仅由 replay.enabled 门控 → 审计场景无 replay 时持久化不触发；扩展为 replay.enabled || isPersistenceEnabled()）
 - **oh-inject 条件 singleton 过期实例缺陷**（条件变化时工厂比较仅在 conditional 分支执行 → 默认源缓存返回过期条件实例；改为 selectionId 全源身份校验覆盖全部转换场景）
+- **oh-state 远端同步污染 undo 历史缺陷**（applyState 触发的 reactive 变更被 scheduleHistoryPush 推入历史 → 远端变更非本地用户操作；scheduleHistoryPush 增加 applyingRemote 检查）
 
 #### Metrics
-- Unit tests: **679 tests / 21 suites 全部通过**（新增条件注入 15 + 工厂增强 12 + 工厂组合 20 + 事件持久化/过滤链 48）
+- Unit tests: **682 tests / 22 suites 全部通过**（新增状态同步 47：SyncManager 24 + StorageEventBridge 10 + Store 集成 13）
 - lint / type-check 全绿
 
 #### Deferred（转入后续版本）
