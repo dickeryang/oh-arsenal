@@ -1,0 +1,42 @@
+CHANGELOG.md
+  h_4459119a07b1c2 49,51,54-65,68-75,78-84
+ROADMAP.md
+  h_4459119a07b1c2 52,56-78,87-98,121,339,354
+docs/api/core.md
+  h_4459119a07b1c2 3,11-12,291-565
+docs/api/devtools.md
+  h_4459119a07b1c2 11,203-253
+oh-core/src/index.ts
+  h_4459119a07b1c2 32-37,51-68
+oh-core/src/profiler-types.ts
+  h_4459119a07b1c2 1-117
+oh-core/src/profiler.ts
+  h_4459119a07b1c2 1-461
+oh-core/src/reporter-center.ts
+  h_4459119a07b1c2 1-369
+oh-core/src/reporter-types.ts
+  h_4459119a07b1c2 1-87
+oh-core/tests/profiler.test.ts
+  h_4459119a07b1c2 1-368
+oh-core/tests/reporter-center.test.ts
+  h_4459119a07b1c2 1-422
+oh-devtools/src/devtools.ts
+  h_4459119a07b1c2 51-57,162-193,226-243,384,611-645
+oh-devtools/src/index.ts
+  h_4459119a07b1c2 37,48-50
+oh-devtools/src/types.ts
+  h_4459119a07b1c2 112-169,180-181
+oh-devtools/tests/devtools.test.ts
+  h_4459119a07b1c2 8,523-660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94e817b3f5fd57cb11334568bc3d336bc54e8706",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
