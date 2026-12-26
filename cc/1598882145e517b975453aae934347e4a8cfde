@@ -1,0 +1,50 @@
+CHANGELOG.md
+  h_4459119a07b1c2 28-79
+ROADMAP.md
+  h_4459119a07b1c2 82,86-108,111,333,349
+docs/api/bridge.md
+  h_4459119a07b1c2 482-679
+docs/api/inject.md
+  h_4459119a07b1c2 10,262-391
+docs/api/state.md
+  h_4459119a07b1c2 11,302-453
+oh-bridge/src/channel.ts
+  h_4459119a07b1c2 6-10,17-19,23,34,36,38-43,66-67,69-75,99-111,115-118,120-149,151-171,173-183,186-188,190,194-234,236-237,243,267,303-309,313-370,477-658
+oh-bridge/src/index.ts
+  h_4459119a07b1c2 56-60
+oh-bridge/src/types.ts
+  h_4459119a07b1c2 46-150,212-247
+oh-bridge/tests/channel.test.ts
+  h_4459119a07b1c2 419-956
+oh-core/tests/profiler.test.ts
+  h_4459119a07b1c2 2
+oh-inject/src/container.ts
+  h_4459119a07b1c2 25-38,100-453,508-517
+oh-inject/src/types.ts
+  h_4459119a07b1c2 22-23,36-43
+oh-inject/tests/container.test.ts
+  h_4459119a07b1c2 402-687
+oh-state/src/history.ts
+  h_4459119a07b1c2 1-291
+oh-state/src/index.ts
+  h_4459119a07b1c2 24,34-35,38-40
+oh-state/src/reactive.ts
+  h_4459119a07b1c2 224-256
+oh-state/src/store.ts
+  h_4459119a07b1c2 4,24-27,57-100,352-425
+oh-state/src/types.ts
+  h_4459119a07b1c2 48-79,224-288
+oh-state/tests/history.test.ts
+  h_4459119a07b1c2 1-492
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc1598882145e517b975453aae934347e4a8cfde",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
