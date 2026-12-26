@@ -1,0 +1,42 @@
+CHANGELOG.md
+  h_4459119a07b1c2 56-61,64,67,73,76,82
+ROADMAP.md
+  h_4459119a07b1c2 90
+docs/api/persist.md
+  h_4459119a07b1c2 11,272-537
+oh-persist/src/builtin-plugins.ts
+  h_4459119a07b1c2 1-396
+oh-persist/src/index.ts
+  h_4459119a07b1c2 52-63,76-90
+oh-persist/src/persistor.ts
+  h_4459119a07b1c2 5,14-16,21-22,52,58-85,110-125,133-149,177-189,244,246-257,273-293
+oh-persist/src/plugin-manager.ts
+  h_4459119a07b1c2 1-474
+oh-persist/src/plugin-types.ts
+  h_4459119a07b1c2 1-144
+oh-persist/src/types.ts
+  h_4459119a07b1c2 108-132
+oh-persist/tests/builtin-plugins.test.ts
+  h_4459119a07b1c2 1-440
+oh-persist/tests/persistor-plugin.test.ts
+  h_4459119a07b1c2 1-313
+oh-persist/tests/plugin-manager.test.ts
+  h_4459119a07b1c2 1-444
+oh-state/src/store.ts
+  h_4459119a07b1c2 1,28-29,60-65,148-150,162-169,181-183,195-213,225-226,234-236
+oh-state/src/types.ts
+  h_4459119a07b1c2 121-204
+oh-state/tests/store.test.ts
+  h_4459119a07b1c2 473-678
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "818c04a67bce73c03140cbec91bc63aeb9541d29",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
