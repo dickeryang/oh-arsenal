@@ -1,4 +1,4 @@
-import type { StoreDefinition, Store, PersistConfig, SubscribeOptions } from './types';
+import type { StoreDefinition, Store, PersistConfig, SubscribeOptions, PersistorLike } from './types';
 import { StateError, StateErrorCode } from './types';
 import { ReactiveState } from './reactive';
 import { HistoryManager, type HistoryEvent } from './history';
@@ -25,6 +25,8 @@ export class StoreImpl<S extends object> implements Store<S> {
   private history?: HistoryManager<S>;
   // 历史推入去重：同一次批量通知（微任务合并）只推入一次快照
   private historyPushScheduled: boolean = false;
+  // 持久化委托（persist.persistor 工厂注入时启用；不注入时内置简化持久化与 v0.2.x 一致）
+  private persistor?: PersistorLike;
   
   constructor(name: string, definition: StoreDefinition<S>) {
     this.name = name;
@@ -54,6 +56,12 @@ export class StoreImpl<S extends object> implements Store<S> {
     // 可选注入：性能计时与错误上报
     this.profiler = definition.profiler;
     this.onError = definition.onError;
+    
+    // 持久化委托：persist.persistor 工厂注入时启用（真实存储 + 插件管道）；
+    // 不注入时 persist/load/clear 走内置简化实现（与 v0.2.x 一致）
+    if (definition.persist?.persistor) {
+      this.persistor = definition.persist.persistor(definition.persist);
+    }
     
     // 状态历史：配置 history 时启用，初始状态入栈作为第一个快照
     if (definition.history) {
@@ -137,6 +145,9 @@ export class StoreImpl<S extends object> implements Store<S> {
   
   /**
    * 持久化到存储
+   *
+   * persist.persistor 注入时委托给 Persistor（真实存储 + 插件管道 + 版本迁移）；
+   * 未注入时走内置简化实现（仅日志，与 v0.2.x 一致）。
    */
   async persist(): Promise<void> {
     if (!this.persistConfig) {
@@ -148,9 +159,14 @@ export class StoreImpl<S extends object> implements Store<S> {
     }
     
     try {
-      // TODO: 接入真实持久化适配器时，使用 this.getPersistState() 获取待持久化状态并写入
-      // 当前为占位实现，仅输出日志
-      Logger.info('state', `Persisting store: ${this.name}`);
+      if (this.persistor) {
+        // 委托路径：获取待持久化状态（pick 过滤）交给 Persistor（含插件管道）
+        await this.persistor.persist(this.getPersistState(), true);
+        Logger.info('state', `Persisting store: ${this.name}`);
+      } else {
+        // 内置简化路径（未注入 persistor）：仅日志输出
+        Logger.info('state', `Persisting store: ${this.name}`);
+      }
     } catch (error) {
       throw new StateError(
         `Persist failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -162,6 +178,9 @@ export class StoreImpl<S extends object> implements Store<S> {
   
   /**
    * 从存储加载状态
+   *
+   * persist.persistor 注入时委托给 Persistor 读取并还原状态（含插件管道/版本迁移）；
+   * 未注入时走内置简化实现（仅日志，与 v0.2.x 一致）。
    */
   async load(): Promise<void> {
     if (!this.persistConfig) {
@@ -173,9 +192,25 @@ export class StoreImpl<S extends object> implements Store<S> {
     }
     
     try {
-      // TODO: 接入真实持久化适配器时从此处读取已保存状态
-      // 当前为占位实现，仅输出日志
-      Logger.info('state', `Loading store: ${this.name}`);
+      if (this.persistor) {
+        // 委托路径：Persistor 读取还原（含解密/解压/迁移管道）
+        const loaded = await this.persistor.load<Partial<S>>();
+        if (loaded !== null && typeof loaded === 'object') {
+          // 还原状态到 reactive（触发订阅者通知；不推入历史——load 是初始化而非用户变更）
+          const prevApplying = this.applyingHistory;
+          this.applyingHistory = true; // 抑制历史推入（load 不应产生历史快照）
+          try {
+            this.reactive.batchUpdate(loaded);
+          } finally {
+            this.applyingHistory = prevApplying;
+          }
+          this.notifySubscribers();
+        }
+        Logger.info('state', `Loading store: ${this.name}`);
+      } else {
+        // 内置简化路径（未注入 persistor）：仅日志输出
+        Logger.info('state', `Loading store: ${this.name}`);
+      }
     } catch (error) {
       throw new StateError(
         `Load failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -187,6 +222,8 @@ export class StoreImpl<S extends object> implements Store<S> {
   
   /**
    * 清除持久化数据
+   *
+   * persist.persistor 注入时委托给 Persistor 清除存储；未注入时仅日志。
    */
   async clear(): Promise<void> {
     if (!this.persistConfig) {
@@ -194,7 +231,9 @@ export class StoreImpl<S extends object> implements Store<S> {
     }
     
     try {
-      // 这里应该调用实际的持久化适配器
+      if (this.persistor) {
+        await this.persistor.clear();
+      }
       Logger.info('state', `Clearing persisted store: ${this.name}`);
     } catch (error) {
       // 静默失败

@@ -105,6 +105,31 @@ export interface PersistConfig {
    * PersistError（迁移失败等预期错误）不上报，仅上报适配器/序列化器意外错误。
    */
   onError?: (error: Error, operation: 'persist' | 'load' | 'clear', key: string) => void;
+
+  /**
+   * 持久化插件列表（可选）
+   *
+   * 配置后 Persistor 启用插件管道：persist/load 生命周期各阶段
+   * 由插件转换数据/注入元数据/拦截短路。
+   *
+   * 管道编排（persist 方向）：
+   *   beforePersist → transformPersist → [内置 filterState] → [序列化]
+   *   → [压缩插件] → [加密插件] → [存储] → afterPersist
+   *
+   * 不配置时行为与 v0.2.x 完全一致（零开销，内置 filterState/encrypt 照常工作）。
+   *
+   * @example
+   * ```typescript
+   * import { createPluginManager, createFieldFilterPlugin } from '@oh-arsenal/persist';
+   *
+   * const persistor = createPersistor({
+   *   adapter: 'preferences',
+   *   key: 'user_store',
+   *   plugins: [createFieldFilterPlugin({ omit: ['token'] })],
+   * });
+   * ```
+   */
+  plugins?: import('./plugin-types').PersistPlugin[];
 }
 
 /**

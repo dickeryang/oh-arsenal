@@ -118,6 +118,90 @@ export interface PersistConfig {
    * 版本迁移函数
    */
   migrate?: (state: any, fromVersion: number) => any;
+
+  /**
+   * 延迟持久化的延迟时间（毫秒）
+   * @default 500
+   */
+  delay?: number;
+
+  /**
+   * 持久化插件列表（鸭子类型，避免循环依赖 oh-persist 具体类）
+   *
+   * 配置后 Store 的 persist/load 委托给插件化 Persistor 执行
+   * （字段过滤/加密/压缩/迁移/防抖等管道能力）。
+   *
+   * 典型用法：传入 oh-persist 的 createXxxPlugin 工厂产物。
+   * 不配置时 Store 使用内置简化持久化（与 v0.2.x 一致）。
+   *
+   * @example
+   * ```typescript
+   * import { createFieldFilterPlugin } from '@oh-arsenal/persist';
+   *
+   * const store = defineStore('user', {
+   *   state: () => ({ token: '', theme: 'light' }),
+   *   persist: {
+   *     adapter: 'preferences',
+   *     key: 'user_store',
+   *     plugins: [createFieldFilterPlugin({ omit: ['token'] })],
+   *   },
+   * });
+   * ```
+   */
+  plugins?: PersistPluginShape[];
+
+  /**
+   * Persistor 工厂（鸭子类型，可选注入）
+   *
+   * 注入后 Store 的 persist/load/clear 委托给工厂创建的 Persistor 执行
+   * （真实存储 + 插件管道 + 版本迁移）；不注入时 Store 使用内置简化持久化
+   * （仅日志输出，与 v0.2.x 一致）。
+   *
+   * 依赖方向：oh-state 不直接依赖 oh-persist（避免循环依赖与包膨胀），
+   * 由应用层组装注入：`persist: { ..., persistor: (cfg) => createPersistor(cfg) }`。
+   *
+   * @example
+   * ```typescript
+   * import { createPersistor } from '@oh-arsenal/persist';
+   *
+   * const store = defineStore('user', {
+   *   state: () => ({ token: '', theme: 'light' }),
+   *   persist: {
+   *     adapter: 'preferences',
+   *     key: 'user_store',
+   *     persistor: (cfg) => createPersistor(cfg),  // 应用层注入
+   *   },
+   * });
+   * ```
+   */
+  persistor?: (config: PersistConfig) => PersistorLike;
+}
+
+/**
+ * Persistor 形状（结构类型，避免 types.ts 依赖 oh-persist 造成跨包耦合）
+ *
+ * oh-persist 的 Persistor 满足此结构；Store 通过鸭子类型消费。
+ */
+export interface PersistorLike {
+  persist(state: any, immediate?: boolean): Promise<void>;
+  load<T>(): Promise<T | null>;
+  clear(): Promise<void>;
+  getPluginManager?(): unknown;
+}
+
+/**
+ * 持久化插件形状（结构类型，避免 types.ts 依赖 oh-persist 造成跨包耦合）
+ *
+ * oh-persist 的 PersistPlugin 满足此结构；Store 通过鸭子类型消费。
+ */
+export interface PersistPluginShape {
+  /** 插件名称 */
+  name: string;
+  /** 优先级（数值越小越先执行） */
+  priority?: number;
+  /** 是否启用 */
+  enabled?: boolean;
+  [key: string]: unknown;
 }
 
 /**

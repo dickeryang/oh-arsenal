@@ -8,6 +8,7 @@
 
 - [createPersistor](#createpersistor)
 - [Persistor](#persistor)
+- [插件系统（PluginManager + 内置插件）](#插件系统pluginmanager--内置插件)
 - [Serializer](#serializer)
 - [Adapter](#adapter)
 - [完整示例](#完整示例)
@@ -265,6 +266,272 @@ console.log(history);
 //   }
 // ]
 ```
+
+---
+
+## 插件系统（PluginManager + 内置插件）
+
+### 概述
+
+插件 = 持久化管道阶段编排器：在 persist/load 生命周期的各阶段转换数据、注入元数据、拦截短路。与 Serializer（序列化）/ PersistAdapter（存储）正交互补——后两者是底层能力，插件是管道编排。
+
+不配置 `plugins` 时行为与 v0.2.x 完全一致（零开销）。
+
+### 管道阶段
+
+**persist 方向**（写入）：
+
+```
+beforePersist → transformPersist → [filterState] → [序列化] → [压缩插件] → [加密插件] → [存储] → afterPersist
+```
+
+**load 方向**（读取）：
+
+```
+[读取] → [解密插件] → [解压插件] → [反序列化] → beforeLoad → transformLoad → afterLoad（迁移）
+```
+
+### PersistPlugin 接口
+
+```typescript
+interface PersistPlugin {
+  name: string;              // 插件名称（唯一标识，重复注册覆盖）
+  priority?: number;         // 优先级（数值越小越先执行，默认 0）
+  enabled?: boolean;         // 是否启用（默认 true）
+
+  // persist 阶段钩子
+  beforePersist?: (ctx: PersistPluginContext) => void | Promise<void>;
+  transformPersist?: (ctx: PersistPluginContext) => void | Promise<void>;
+  afterPersist?: (ctx: PersistPluginContext) => void | Promise<void>;
+
+  // load 阶段钩子
+  beforeLoad?: (ctx: PersistPluginContext) => void | Promise<void>;
+  transformLoad?: (ctx: PersistPluginContext) => void | Promise<void>;
+  afterLoad?: (ctx: PersistPluginContext) => void | Promise<void>;
+
+  // 生命周期钩子
+  init?: (config: PersistConfig) => void | Promise<void>;
+  dispose?: () => void | Promise<void>;
+}
+```
+
+### PersistPluginContext
+
+```typescript
+interface PersistPluginContext {
+  operation: 'persist' | 'load' | 'clear';  // 操作方向
+  key: string;                    // 存储键名
+  data: unknown;                 // 状态数据（插件可转换替换）
+  serialized?: string | Uint8Array; // 序列化后数据（afterPersist 阶段）
+  config: PersistConfig;         // 配置快照（只读）
+  stopped: boolean;              // 短路标志（true 跳过后续阶段）
+  appliedPlugins: string[];      // 已执行插件（诊断用）
+  stage: PersistPluginStage;     // 当前阶段
+  timestamp: number;             // 时间戳
+}
+```
+
+### PluginManager API
+
+#### 构造与注册
+
+```typescript
+import { PluginManager, createPluginManager } from '@oh-arsenal/persist';
+
+const manager = createPluginManager({
+  config: persistConfig,        // 传给插件 init 钩子
+  plugins: [filterPlugin],      // 初始插件列表
+  enabled: true,                 // 管道开关（默认 true）
+});
+
+const off = manager.use(myPlugin);   // 注册（返回注销函数）
+manager.remove('myPlugin');           // 注销（调用 dispose）
+manager.getPlugins();                 // 列表（按执行顺序）
+manager.has('myPlugin');             // 检查注册
+manager.setEnabled('myPlugin', false); // 启用/禁用单个插件
+manager.clear();                   // 清除所有（调用各自 dispose）
+```
+
+#### 管道执行（Persistor 内部调用，也可手动）
+
+```typescript
+const result = await manager.runPersistPipeline(state);
+// result.data     = 转换后状态
+// result.stopped  = 是否短路
+// result.appliedPlugins = 已执行插件
+
+await manager.runAfterPersistPipeline(result);  // afterPersist 阶段
+
+const loaded = await manager.runLoadPipeline(rawState);
+// loaded.stopped = true 时调用方应返回 null
+```
+
+#### 能力查询（Persistor 内部使用）
+
+```typescript
+manager.findByCapability('compressSerialized');   // 压缩插件列表
+manager.findByCapability('encryptSerialized');    // 加密插件列表
+manager.findByCapability('decompressSerialized'); // 解压插件列表
+manager.findByCapability('decryptSerialized');    // 解密插件列表
+```
+
+### 内置插件
+
+#### createFieldFilterPlugin（字段过滤）
+
+persist 前按 pick/omit 裁剪状态字段（敏感数据剔除）。
+
+```typescript
+import { createFieldFilterPlugin } from '@oh-arsenal/persist';
+
+// 剔除敏感字段
+createFieldFilterPlugin({ omit: ['token', 'password'] });
+
+// 或只保留指定字段（保持 pick 顺序）
+createFieldFilterPlugin({ pick: ['theme', 'language'] });
+```
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `pick` | `string[]` | 只保留指定字段（与 omit 互斥） |
+| `omit` | `string[]` | 排除指定字段 |
+| `name` | `string` | 默认 `'field-filter'` |
+| `priority` | `number` | 默认 `10`（较早执行） |
+
+#### createMigrationPlugin（版本迁移）
+
+afterLoad 阶段执行版本迁移（存储版本 < 目标版本时调用 migrate）。
+
+```typescript
+import { createMigrationPlugin } from '@oh-arsenal/persist';
+
+createMigrationPlugin({
+  version: 2,
+  migrate: (state, fromVersion) => {
+    if (fromVersion === 1) {
+      state.settings = { theme: 'light' }; // v1→v2 补充字段
+    }
+    return state;
+  },
+});
+```
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `version` | `number` | 目标版本 |
+| `migrate` | `(state, fromVersion) => state` | 迁移函数 |
+| `priority` | `number` | 默认 `90`（较晚执行） |
+
+#### createDebouncePlugin（写入防抖）
+
+频繁持久化场景的 IO 节流（滑动位置、输入草稿）。
+
+```typescript
+import { createDebouncePlugin } from '@oh-arsenal/persist';
+
+const debounce = createDebouncePlugin({ minInterval: 500 });
+// beforePersist：距上次写入 < minInterval → 短路（ctx.stopped = true）
+// afterPersist：记录写入时间戳
+
+// 外部查询接口
+debounce.shouldSkip?.();  // 是否应跳过本次写入
+debounce.markWritten?.(); // 手动重置节流窗口
+```
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `minInterval` | `number` | `500` | 最小写入间隔（毫秒） |
+| `priority` | `number` | `80` | |
+
+#### createEncryptPlugin（加密）
+
+序列化后加密（persist）/ 反序列化前解密（load）。可注入真实 cipher（默认 base64 混淆）。
+
+```typescript
+import { createEncryptPlugin, base64Cipher } from '@oh-arsenal/persist';
+
+// 默认 base64 混淆（防肉眼读取，非真加密）
+createEncryptPlugin({ key: 'my-secret' });
+
+// 注入真实 AES（生产推荐）
+createEncryptPlugin({
+  key: 'my-secret',
+  cipher: {
+    encrypt: async (data, key) => myAesEncrypt(data, key),
+    decrypt: async (data, key) => myAesDecrypt(data, key),
+  },
+});
+```
+
+扩展方法：`encryptSerialized(data)` / `decryptSerialized(data)`（Persistor 在序列化后/反序列化前调用）。
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `key` | `string` | 加密密钥（必填，空则抛错） |
+| `cipher` | `PersistCipher` | 默认 `base64Cipher` |
+| `priority` | `number` | 默认 `70`（晚于压缩：先压缩后加密） |
+
+#### createCompressPlugin（压缩）
+
+序列化后压缩（persist）/ 反序列化前解压（load）。可注入真实压缩器（默认 gzip CompressionStream）。
+
+```typescript
+import { createCompressPlugin } from '@oh-arsenal/persist';
+
+// 默认 gzip（需环境支持 CompressionStream）
+createCompressPlugin({ minThreshold: 1024 });
+
+// 注入 zstd/lz4 原生压缩（生产推荐）
+createCompressPlugin({
+  compressor: {
+    compress: async (data) => zstdCompress(data),
+    decompress: async (data) => zstdDecompress(data),
+  },
+});
+```
+
+扩展方法：`compressSerialized(data)` / `decompressSerialized(data)`。
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `compressor` | `PersistCompressor` | `gzipCompressor` | 压缩算法 |
+| `minThreshold` | `number` | `1024` | 最小压缩阈值（字节，小于跳过） |
+| `priority` | `number` | `60` | 早于加密（先压缩后加密） |
+
+### Persistor 集成
+
+```typescript
+import { createPersistor, createFieldFilterPlugin, createEncryptPlugin } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  plugins: [
+    createFieldFilterPlugin({ omit: ['token'] }),  // 剔除敏感字段
+    createEncryptPlugin({ key: 'my-secret' }),     // 加密存储
+  ],
+});
+
+// getPluginManager：动态注册/查询统计
+const manager = persistor.getPluginManager();
+manager?.use(createDebouncePlugin({ minInterval: 300 })); // 动态追加
+console.log(manager?.getPlugins()); // 插件列表与执行统计
+```
+
+**管道编排规则**：
+- 插件钩子抛错 → 短路（`ctx.stopped = true`），防半转换状态扩散
+- persist 短路 → 跳过写入（数据保留内存，下次窗口恢复）
+- load 短路 → 返回 `null`（不还原可能损坏的状态）
+- 异步钩子暂停管道直至 resolve（顺序语义保证）
+- 管道执行期间的注册/注销不影响本次（快照语义）
+
+### 行为说明
+
+- **优先级排序**：插件按 priority 升序执行（数值越小越先）；同优先级保持注册顺序
+- **同名覆盖**：重复注册同名插件覆盖处理函数，保留原优先级
+- **init/dispose 生命周期**：注册时调用 init（容错），注销/清除时调用 dispose
+- **阶段钩子可选**：未实现的阶段自动跳过（零开销）
+- **禁用插件**：`enabled: false` 或 `setEnabled(name, false)` 跳过该插件
 
 ---
 

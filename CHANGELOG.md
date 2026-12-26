@@ -53,25 +53,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - preload(key) 预热：提前触发创建，首次 resolveAsync 直接命中
   - 同步 resolve 遇异步 Provider 抛明确错误（引导 resolveAsync）
   - 异步循环依赖检测（双机制）：工厂栈直检（同步段）+ pending-based 依赖图可达性（时序无关，覆盖 await 后嵌套解析）
+- **oh-persist 状态持久化插件系统（PluginManager）**
+  - PersistPlugin 接口：6 阶段钩子（beforePersist/transformPersist/afterPersist/beforeLoad/transformLoad/afterLoad）+ init/dispose 生命周期
+  - PluginManager：优先级排序管道、短路语义（ctx.stopped）、错误保护（钩子抛错短路防半转换扩散）、快照执行（管道期间注册/注销不影响本次）、异步钩子顺序保证
+  - 5 个内置插件：字段过滤（pick/omit）、版本迁移（afterLoad）、写入防抖（IO 节流 + shouldSkip 查询）、加密（可注入 cipher，默认 base64 混淆）、压缩（可注入 compressor，默认 gzip，阈值跳过）
+  - Persistor 集成：persist/load 管道编排（filterState→序列化→压缩→加密→存储→afterPersist；读取→解密→解压→反序列化→迁移管道），getPluginManager 动态注册 API
+  - oh-state Store persistor 委托注入：PersistConfig 新增 persistor 工厂 + PersistorLike 鸭子类型（oh-state 不直接依赖 oh-persist，避免循环依赖），persist/load/clear 委托真实存储，load 还原状态并抑制历史推入
 
 #### Changed
-- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件、inject.md 补充懒加载
+- API 文档：state.md 补充历史 API、bridge.md 补充回放/中间件、inject.md 补充懒加载、persist.md 补充插件系统（管道阶段图 + 5 内置插件 + Persistor 集成规则）
 - SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware` 配置
 - StoreDefinition 新增 `history` 配置；Provider 新增 `isAsync` 标记
+- oh-state PersistConfig 新增 `delay`/`plugins`/`persistor` 字段；oh-persist PersistConfig 新增 `plugins` 字段
 
 #### Fixed
 - oh-bridge handleError 双重调用（errorHandler='throw' 时 BridgeError 被外层 catch 重复处理 → onError 重复上报）
 - oh-persist 版本迁移永不触发缺陷（persist 未写版本标记 → 伴生键元数据 `<key>:__meta__` 方案，状态数据纯净，旧数据向后兼容）
 - oh-state HistoryManager push 栈语义（旧实现把新状态推入 past 导致 undo 弹回自身 → 改为旧 present 入 past + 清空 future）
+- oh-state store.ts persist/load 占位实现替换为真实委托逻辑（persistor 注入路径 + 内置简化路径双轨）
 
 #### Metrics
-- Unit tests: **451 tests / 16 suites 全部通过**（新增 history 36 + replay 17 + middleware 15 + lazy-load 16）
+- Unit tests: **540 tests / 19 suites 全部通过**（新增插件系统 79：PluginManager 32 + 内置插件 31 + Persistor 集成 16；Store 委托 +10）
 - lint / type-check 全绿
 
 #### Deferred（转入后续版本）
 - C++ NAPI 加速引擎 → 需 OpenHarmony NAPI 交叉编译工具链
 - Chrome DevTools 扩展 → 需 Remote Debugging 协议设计
-- 状态持久化插件系统 / 状态同步（跨标签页）
+- 状态同步（跨标签页）
 - 动态模块加载 / 条件注入 / 工厂模式增强
 - 事件持久化 / 事件过滤链
 

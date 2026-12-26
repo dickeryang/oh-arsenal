@@ -49,6 +49,18 @@ export {
   createAdapter 
 } from './adapter';
 
+// 导出插件系统
+export { PluginManager, createPluginManager } from './plugin-manager';
+export {
+  createFieldFilterPlugin,
+  createMigrationPlugin,
+  createDebouncePlugin,
+  createEncryptPlugin,
+  createCompressPlugin,
+  base64Cipher,
+  gzipCompressor,
+} from './builtin-plugins';
+
 // 导出类型定义
 export type {
   PersistAdapterType,
@@ -60,6 +72,21 @@ export type {
   PersistStats,
   MigrationRecord,
 } from './types';
+
+// 导出插件系统类型
+export type {
+  PersistPlugin,
+  PersistPluginStage,
+  PersistPluginContext,
+  PluginEntry,
+  PluginManagerConfig,
+  PipelineResult,
+} from './plugin-types';
+// PersistCipher/PersistCompressor 定义在 builtin-plugins.ts
+export type {
+  PersistCipher,
+  PersistCompressor,
+} from './builtin-plugins';
 
 // 导出错误类型
 export { PersistError, PersistErrorCode } from './types';

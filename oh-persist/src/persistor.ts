@@ -2,6 +2,7 @@ import type { PersistConfig, PersistAdapter, Serializer, PersistStats, Migration
 import { PersistError, PersistErrorCode } from './types';
 import { createSerializer } from './serializer';
 import { createAdapter } from './adapter';
+import { PluginManager } from './plugin-manager';
 import { Logger } from '../../oh-core/src';
 
 /**
@@ -10,13 +11,15 @@ import { Logger } from '../../oh-core/src';
  * 负责状态持久化、加载、版本迁移和策略管理
  */
 export class Persistor {
-  // profiler/onError 为可选注入（Required 仅约束原有配置字段），保留 undefined 语义
-  private config: Required<Omit<PersistConfig, 'profiler' | 'onError'>> &
-    Pick<PersistConfig, 'profiler' | 'onError'>;
+  // profiler/onError/plugins 为可选注入（Required 仅约束原有配置字段），保留 undefined 语义
+  private config: Required<Omit<PersistConfig, 'profiler' | 'onError' | 'plugins'>> &
+    Pick<PersistConfig, 'profiler' | 'onError' | 'plugins'>;
   private adapter: PersistAdapter;
   private serializer: Serializer;
   private timer?: ReturnType<typeof setTimeout>;
   private lastSnapshot: any = null;
+  // 插件管道管理器（配置 plugins 时启用；未配置时管道为空，persist/load 走原生路径）
+  private pluginManager?: PluginManager;
   private stats: PersistStats = {
     persistCount: 0,
     loadCount: 0,
@@ -46,11 +49,40 @@ export class Persistor {
       compress: config.compress ?? false,
       profiler: config.profiler,
       onError: config.onError,
+      plugins: config.plugins,
     };
     
     // 创建适配器和序列化器
     this.adapter = createAdapter(config.adapter);
     this.serializer = createSerializer(config.serializer ?? 'json');
+    
+    // 插件管道初始化（配置 plugins 时启用）
+    if (config.plugins && config.plugins.length > 0) {
+      this.pluginManager = new PluginManager({
+        config: this.config,
+        plugins: config.plugins,
+      });
+      // 异步初始化插件（init 钩子；容错：失败静默，插件仍参与管道）
+      this.pluginManager.initialize().catch(() => {
+        // init 失败：静默（钩子各自容错）
+      });
+    }
+  }
+  
+  /**
+   * 获取插件管理器实例（高级用法：动态注册/注销插件、查询执行统计）
+   *
+   * @returns PluginManager 实例；未配置 plugins 时返回 undefined
+   *
+   * @example
+   * ```typescript
+   * const manager = persistor.getPluginManager();
+   * manager?.use(createFieldFilterPlugin({ omit: ['token'] })); // 动态追加插件
+   * console.log(manager?.getPlugins()); // 插件列表与执行统计
+   * ```
+   */
+  getPluginManager(): PluginManager | undefined {
+    return this.pluginManager;
   }
   
   /**
@@ -75,8 +107,22 @@ export class Persistor {
     }
     
     try {
-      // 过滤状态（pick/omit）
-      const filteredState = this.filterState(state);
+      // 插件管道（beforePersist + transformPersist 阶段）：插件可转换状态或短路写入
+      let pipelineData: unknown = state;
+      let pipelineStopped = false;
+      if (this.pluginManager) {
+        const pipelineResult = await this.pluginManager.runPersistPipeline(state);
+        pipelineData = pipelineResult.data;
+        pipelineStopped = pipelineResult.stopped;
+        // 短路（如防抖插件拦截）：跳过本次写入，数据保留在内存
+        if (pipelineStopped) {
+          Logger.debug('persist', `Persist short-circuited by plugin: ${this.config.key}`);
+          return;
+        }
+      }
+
+      // 过滤状态（pick/omit；插件管道已转换的数据继续走内置过滤）
+      const filteredState = this.filterState(pipelineData);
       
       // 保存时不执行版本迁移：原样存储，迁移延迟到 load() 读取时执行，
       // 这样旧版本数据可以保留到读取时再升级，避免写入即失败。
@@ -84,8 +130,23 @@ export class Persistor {
       // 序列化
       let serialized = this.serializer.serialize(filteredState);
       
-      // 加密（如果需要）
-      if (this.config.encrypt && this.config.encryptionKey) {
+      // 压缩插件（序列化后、加密前：压缩率更高；无插件时跳过）
+      if (this.pluginManager) {
+        const compressPlugins = this.pluginManager.findByCapability('compressSerialized');
+        for (const plugin of compressPlugins) {
+          const compressFn = plugin.compressSerialized as (data: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+          serialized = await compressFn(serialized);
+        }
+      }
+      
+      // 加密：优先插件（可注入真实 cipher），否则内置 encrypt（config.encrypt 时）
+      if (this.pluginManager) {
+        const encryptPlugins = this.pluginManager.findByCapability('encryptSerialized');
+        for (const plugin of encryptPlugins) {
+          const encryptFn = plugin.encryptSerialized as (data: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+          serialized = await encryptFn(serialized);
+        }
+      } else if (this.config.encrypt && this.config.encryptionKey) {
         serialized = await this.encrypt(serialized);
       }
       
@@ -111,6 +172,19 @@ export class Persistor {
         for (const op of writeOps) {
           await op();
         }
+      }
+      
+      // 插件管道 afterPersist 阶段（写入完成后的通知/清理；容错：失败不影响主流程）
+      if (this.pluginManager) {
+        await this.pluginManager.runAfterPersistPipeline({
+          data: pipelineData,
+          serialized,
+          stopped: false,
+          appliedPlugins: [],
+          duration: this.now() - startTime,
+        }).catch(() => {
+          // afterPersist 失败：静默（写入已完成）
+        });
       }
       
       // 更新统计
@@ -167,9 +241,20 @@ export class Persistor {
         return null;
       }
       
-      // 解密（如果需要）：data 可能被重新赋值，用可变变量承接
+      // 解密/解压：优先插件（与 persist 逆向：先解密后解压），否则内置 decrypt
       let currentData = data;
-      if (this.config.encrypt && this.config.encryptionKey) {
+      if (this.pluginManager) {
+        const decryptPlugins = this.pluginManager.findByCapability('decryptSerialized');
+        for (const plugin of decryptPlugins) {
+          const decryptFn = plugin.decryptSerialized as (d: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+          currentData = await decryptFn(currentData);
+        }
+        const decompressPlugins = this.pluginManager.findByCapability('decompressSerialized');
+        for (const plugin of decompressPlugins) {
+          const decompressFn = plugin.decompressSerialized as (d: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+          currentData = await decompressFn(currentData);
+        }
+      } else if (this.config.encrypt && this.config.encryptionKey) {
         currentData = await this.decrypt(currentData);
       }
       
@@ -185,13 +270,27 @@ export class Persistor {
         state.__version__ = storedVersion;
       }
       
-      // 版本迁移（如果需要）
-      state = await this.migrateState(state);
-      
-      // 剥离内部版本标记：伴生键注入的标记不返回给用户（保持状态数据纯净）；
-      // 显式携带的标记保留（旧格式数据兼容，用户可能依赖它）
-      if (!hasExplicitVersion && state !== null && typeof state === 'object' && state.__version__ !== undefined) {
-        delete state.__version__;
+      // 版本迁移：优先插件管道（afterLoad 阶段，如 createMigrationPlugin），否则内置 migrateState
+      if (this.pluginManager) {
+        const loadResult = await this.pluginManager.runLoadPipeline(state);
+        if (loadResult.stopped) {
+          // 插件短路（如完整性校验失败）：返回 null（不还原可能损坏的状态）
+          return null;
+        }
+        state = loadResult.data;
+        // 插件迁移后剥离内部版本标记（保持状态纯净，与内置迁移语义一致）
+        if (!hasExplicitVersion && state !== null && typeof state === 'object' && state.__version__ !== undefined) {
+          delete (state as Record<string, unknown>).__version__;
+        }
+      } else {
+        // 内置版本迁移（无插件时）
+        state = await this.migrateState(state);
+        
+        // 剥离内部版本标记：伴生键注入的标记不返回给用户（保持状态数据纯净）；
+        // 显式携带的标记保留（旧格式数据兼容，用户可能依赖它）
+        if (!hasExplicitVersion && state !== null && typeof state === 'object' && state.__version__ !== undefined) {
+          delete state.__version__;
+        }
       }
       
       // 迁移后同步更新伴生键元数据（版本已升级或首次写入）

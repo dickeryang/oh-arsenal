@@ -470,4 +470,210 @@ describe('Store', () => {
       expect(reported).toEqual(['fail']);
     });
   });
+
+  describe('persistor 委托注入', () => {
+    /**
+     * Mock Persistor（模拟 oh-persist Persistor 的 PersistorLike 接口）
+     */
+    class MockPersistor {
+      public store: Map<string, any> = new Map();
+      public persistCalls: Array<{ state: any; immediate?: boolean }> = [];
+      public loadCalls = 0;
+      public clearCalls = 0;
+      public failOn: 'none' | 'persist' | 'load' | 'clear' = 'none';
+
+      async persist(state: any, immediate?: boolean): Promise<void> {
+        this.persistCalls.push({ state, immediate });
+        if (this.failOn === 'persist') throw new Error('persist failed');
+        this.store.set('__last__', state);
+      }
+
+      async load<T>(): Promise<T | null> {
+        this.loadCalls++;
+        if (this.failOn === 'load') throw new Error('load failed');
+        return (this.store.get('__last__') as T) ?? null;
+      }
+
+      async clear(): Promise<void> {
+        this.clearCalls++;
+        if (this.failOn === 'clear') throw new Error('clear failed');
+        this.store.clear();
+      }
+    }
+
+    it('should delegate persist to injected persistor', async () => {
+      const mock = new MockPersistor();
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      // 通过 state 修改触发 getPersistState（无 actions 定义，直接改状态后 persist）
+      (store.state as any).count = 5;
+      await store.persist();
+
+      expect(mock.persistCalls).toHaveLength(1);
+      expect(mock.persistCalls[0].state).toEqual({ count: 5 });
+      expect(mock.persistCalls[0].immediate).toBe(true);
+    });
+
+    it('should delegate load to injected persistor and restore state', async () => {
+      const mock = new MockPersistor();
+      mock.store.set('__last__', { count: 42 });
+
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      await store.load();
+
+      expect(mock.loadCalls).toBe(1);
+      expect((store.state as any).count).toBe(42); // 状态已还原
+    });
+
+    it('should notify subscribers on load restore (without history push)', async () => {
+      const mock = new MockPersistor();
+      mock.store.set('__last__', { count: 99 });
+
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        history: { maxSize: 10 }, // 启用历史验证 load 不推入
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      const states: number[] = [];
+      store.subscribe((s: any) => states.push(s.count));
+
+      await store.load();
+      await new Promise((r) => setTimeout(r, 10)); // 等待微任务调度
+
+      expect((store.state as any).count).toBe(99);
+      expect(states).toContain(99); // 订阅者收到还原通知
+      // load 不推入历史（historyCount 仍为初始 1）
+      expect(store.historyCount()).toBe(1);
+    });
+
+    it('should delegate clear to injected persistor', async () => {
+      const mock = new MockPersistor();
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      await store.clear();
+
+      expect(mock.clearCalls).toBe(1);
+    });
+
+    it('should not fail on clear when persistor throws (silent)', async () => {
+      const mock = new MockPersistor();
+      mock.failOn = 'clear';
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      // clear 静默失败（与 v0.2.x 语义一致）
+      await expect(store.clear()).resolves.toBeUndefined();
+    });
+
+    it('should throw StateError when persistor.persist fails', async () => {
+      const mock = new MockPersistor();
+      mock.failOn = 'persist';
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      await expect(store.persist()).rejects.toThrow(StateError);
+    });
+
+    it('should throw StateError when persistor.load fails', async () => {
+      const mock = new MockPersistor();
+      mock.failOn = 'load';
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          persistor: () => mock,
+        },
+      });
+
+      await expect(store.load()).rejects.toThrow(StateError);
+    });
+
+    it('should throw StateError when persist not configured', async () => {
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        // 无 persist 配置
+      });
+
+      await expect(store.persist()).rejects.toThrow(StateError);
+      await expect(store.load()).rejects.toThrow(StateError);
+    });
+
+    it('should use built-in simplified path when no persistor injected', async () => {
+      // 有 persist 配置但无 persistor 工厂：内置简化路径（仅日志，不委托）
+      const store = defineStore('counter', {
+        state: () => ({ count: 0 }),
+        persist: {
+          adapter: 'preferences',
+          key: 'counter_store',
+          // 无 persistor
+        },
+      });
+
+      // persist/load 正常完成（内置路径仅日志）
+      await expect(store.persist()).resolves.toBeUndefined();
+      await expect(store.load()).resolves.toBeUndefined();
+      // 状态未变（内置路径不还原）
+      expect((store.state as any).count).toBe(0);
+    });
+
+    it('should pass pick-filtered state to persistor (getPersistState integration)', async () => {
+      const mock = new MockPersistor();
+      const store = defineStore('user', {
+        state: () => ({ token: 'secret', theme: 'dark', language: 'zh' }),
+        persist: {
+          adapter: 'preferences',
+          key: 'user_store',
+          pick: ['theme', 'language'], // 仅持久化指定字段
+          persistor: () => mock,
+        },
+      });
+
+      await store.persist();
+
+      expect(mock.persistCalls).toHaveLength(1);
+      // getPersistState 按 pick 过滤：仅 theme/language 传给 persistor
+      expect(mock.persistCalls[0].state).toEqual({ theme: 'dark', language: 'zh' });
+      expect(mock.persistCalls[0].state).not.toHaveProperty('token');
+    });
+  });
 });

@@ -87,7 +87,7 @@
 - [x] **高级状态管理（部分）**
   - [x] 状态历史（undo/redo）—— HistoryManager 三段式栈 + 深拷贝隔离
   - [x] 状态时间旅行（time travel）—— travelTo(index) 任意历史点跳转
-  - [ ] 状态持久化插件系统（待开始）
+  - [x] 状态持久化插件系统 —— PluginManager 6 阶段管道 + 5 内置插件（过滤/迁移/防抖/加密/压缩）+ Store persistor 委托
   - [ ] 状态同步（跨标签页）（待开始）
 
 - [x] **高级依赖注入（部分）**
