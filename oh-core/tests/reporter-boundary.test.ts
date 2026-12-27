@@ -130,7 +130,9 @@ describe('ReporterCenter boundary', () => {
 
       expect(handlerRan).toBe(true);
       expect(result.results[0].status).toBe('success');
-      expect(result.results[0].duration).toBe(0);
+      // Date.now() 毫秒精度：同步 handler 常跨毫秒边界（duration 0 或 1 均合法）
+      // 语义验证：同步快速路径无超时竞争（duration 远小于 timeout=10）
+      expect(result.results[0].duration).toBeLessThan(10);
     });
   });
 

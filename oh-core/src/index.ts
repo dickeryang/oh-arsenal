@@ -41,6 +41,21 @@ export { ConfigCenter, createConfigCenter } from './config-center';
 // 导出功能开关
 export { FeatureFlagCenter, createFeatureFlagCenter } from './feature-flag';
 
+// 导出稳定性监控
+export { StabilityMonitor, createStabilityMonitor } from './stability-monitor';
+
+// 导出稳定性监控类型
+export type {
+  ErrorCaptureType,
+  GlobalErrorSource,
+  ReporterCenterLike,
+  OperationRecord,
+  StabilityReport,
+  ErrorAggregation,
+  StabilityStats,
+  StabilityConfig,
+} from './stability-types';
+
 // 导出功能开关类型
 export type {
   FlagContext,

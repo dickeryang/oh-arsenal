@@ -130,11 +130,11 @@
   - [ ] A/B 测试支持（待开始，功能开关 percent 灰度已提供基础）
   - [ ] 远程配置（待开始，ConfigCenter remote source 抽象已提供基础）
 
-- [ ] **稳定性提升**
-  - [ ] 内存泄漏检测
-  - [ ] 性能监控
-  - [ ] 错误监控
-  - [ ] 崩溃报告
+- [x] **稳定性提升（部分）**
+  - [x] 错误监控—— StabilityMonitor（全局 uncaughtException/unhandledRejection 捕获 + ErrorAggregation byModule/byCode/byType 聚合 + ratePerMinute 速率 + 滑动窗口限流）
+  - [x] 崩溃报告—— StabilityReport（fatal 判定 + recentOperations 崩溃上下文 + recordOperation 操作环形缓冲 + ReporterCenter 分发集成）
+  - [x] 性能监控—— Profiler 已覆盖（v0.2.0：time/timeAsync 计时 + avg/min/max/P95/P99 聚合 + 阈值告警；StabilityMonitor 互补错误维度）
+  - [ ] 内存泄漏检测（延期：依赖 WeakRef/FinalizationRegistry 运行时支持验证 + 真机堆快照分析工具链）
 
 - [x] **安全增强（部分）**
   - [x] 状态加密—— Store encrypt 配置 + StateCipherShape cipher 注入（oh-persist cipher 管道集成 + 默认 base64 回退 + 插件优先级）
@@ -143,7 +143,7 @@
 
 **预期成果**：
 - 企业特性可用（多环境配置 + 功能开关已落地）
-- 稳定性显著提升
+- 稳定性显著提升（错误监控 + 崩溃报告已落地；性能监控 Profiler 已覆盖）
 - 安全性增强（状态加密已落地）
 
 ---

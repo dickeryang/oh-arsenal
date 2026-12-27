@@ -12,6 +12,7 @@
 - [ReporterCenter](#reportercenter)
 - [ConfigCenter（多环境配置）](#configcenter多环境配置)
 - [FeatureFlagCenter（功能开关）](#featureflagcenter功能开关)
+- [StabilityMonitor（稳定性监控）](#stabilitymonitor稳定性监控)
 - [类型定义](#类型定义)
 - [错误处理](#错误处理)
 - [完整示例](#完整示例)
@@ -782,6 +783,165 @@ interface FlagContext {
 - **defaultContext**：未传 context 时用 defaultContext；显式 context 覆盖
 - **未注册抛错**：`evaluate` 未注册 key 抛错（明确引导 defineFlag）；`evaluateBatch` 容错跳过
 - **哈希稳定**：FNV-1a 32 位纯函数（同输入同输出）；自定义 hashFn 可替换
+
+---
+
+## StabilityMonitor（稳定性监控）
+
+### 概述
+
+全局错误捕获（uncaughtException/unhandledRejection）+ 崩溃报告 + 错误监控聚合。经 ReporterCenter 分发崩溃报告（复用现有上报基础设施）；限流防崩溃风暴洪水。
+
+通过可注入的 `GlobalErrorSource` 抽象平台错误源（Node process / 浏览器 window / 自定义），不耦合具体运行时。
+
+### 构造与配置
+
+```typescript
+import { StabilityMonitor, createStabilityMonitor, ReporterCenter } from '@oh-arsenal/core';
+
+const monitor = new StabilityMonitor({
+  reporterCenter: ReporterCenter,        // 崩溃报告经 ReporterCenter 分发
+  onCrash: (report) => console.error('CRASH:', report.error.message),
+  onError: (report) => console.warn('ERROR:', report.error.message),
+  recordOperations: true,                 // 记录最近操作供崩溃上下文
+  rateLimit: { maxPerWindow: 10, windowMs: 60000 },
+});
+
+monitor.start();  // 开始全局错误捕获
+```
+
+**StabilityConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `enabled` | `boolean` | `true` | 是否启用（禁用时仅手动 captureError 可用） |
+| `errorSource` | `GlobalErrorSource` | 自动检测 | 全局错误源（Node/Browser/自定义/测试 mock） |
+| `captureUncaughtException` | `boolean` | `true` | 是否捕获 uncaughtException |
+| `captureUnhandledRejection` | `boolean` | `true` | 是否捕获 unhandledRejection |
+| `fatalUnhandledRejection` | `boolean` | `false` | unhandledRejection 是否视为致命（严格模式） |
+| `rateLimit` | `{ maxPerWindow, windowMs }` | `{10, 60000}` | 滑动窗口限流（maxPerWindow: 0 不限流） |
+| `maxRecentReports` | `number` | `20` | 最近报告环形缓冲上限 |
+| `maxRecentOperations` | `number` | `10` | 最近操作记录上限 |
+| `recordOperations` | `boolean` | `false` | 是否记录最近操作（崩溃上下文） |
+| `reporterCenter` | `ReporterCenterLike` | — | ReporterCenter 实例（崩溃分发） |
+| `onCrash` / `onError` | `(report) => void` | — | 崩溃/错误回调 |
+| `logOnError` | `boolean` | `true` | 是否输出日志（受 Logger 级别控制） |
+| `sanitizeStack` | `(stack) => string` | — | 堆栈裁剪（生产环境裁剪敏感行） |
+
+### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `start()` | 启动监控（注册全局错误捕获；幂等） |
+| `stop()` | 停止监控（取消捕获；保留历史与统计） |
+| `dispose()` | 销毁（停止 + 清理历史/统计） |
+| `isRunning()` | 是否运行中 |
+| `captureError(error, context?)` | 手动捕获非致命错误（错误监控；不依赖全局源） |
+| `recordOperation(name, module, duration?)` | 记录最近操作（崩溃上下文；recordOperations=true 时生效） |
+| `getAggregation()` | 错误聚合统计（byModule/byCode/byType/rate/recentReports） |
+| `getStats()` | 稳定性统计（running/uptime/totalCount/crashCount/droppedCount） |
+| `getRecentReports(limit?)` | 最近报告（环形缓冲，深拷贝副本） |
+
+**示例**：
+
+```typescript
+monitor.start();
+
+// 记录操作上下文（崩溃时附入报告）
+monitor.recordOperation('resolve:database', 'inject', 12);
+
+// 手动捕获非致命错误（错误监控）
+monitor.captureError(new Error('validation failed'), { module: 'app', operation: 'form:submit' });
+
+// 查看聚合统计
+const agg = monitor.getAggregation();
+console.log(agg.byModule);      // { inject: 3, state: 1, ... }
+console.log(agg.ratePerMinute); // 5.2
+console.log(agg.recentReports); // 最近 20 条报告
+
+monitor.dispose();
+```
+
+### GlobalErrorSource（平台错误源抽象）
+
+实现者负责监听平台全局错误事件并回调；StabilityMonitor 通过此接口捕获，不耦合具体运行时。
+
+```typescript
+interface GlobalErrorSource {
+  capture(onError: (error: unknown, type: ErrorCaptureType) => void): () => void;
+  dispose?(): void;
+}
+```
+
+**内置实现**（自动检测环境）：
+- **Node**：`process.on('uncaughtException')` + `process.on('unhandledRejection')`
+- **浏览器**：`window.addEventListener('error')` + `'unhandledrejection'`（globalThis.window 安全访问）
+- **回退**：无操作源（测试/未知环境；手动 captureError 仍可用）
+
+**测试 mock 示例**：
+
+```typescript
+const mockSource: GlobalErrorSource & { trigger: (e: unknown, t?: ErrorCaptureType) => void } = {
+  capture: (onError) => { callback = onError; return () => { callback = undefined; }; },
+  trigger: (error, type = 'manual') => callback?.(error, type),
+};
+```
+
+### StabilityReport（崩溃/错误报告）
+
+```typescript
+interface StabilityReport {
+  id: string;
+  error: { message: string; name: string; stack?: string; code?: string };
+  type: 'uncaughtException' | 'unhandledRejection' | 'manual';
+  fatal: boolean;                    // uncaughtException 通常 true；unhandledRejection 可配置
+  timestamp: number;
+  module?: ErrorModule;
+  operation?: string;
+  recentOperations?: OperationRecord[];  // 崩溃上下文（recordOperations 启用时）
+  extra?: Record<string, unknown>;
+}
+```
+
+### ErrorAggregation（错误监控聚合）
+
+```typescript
+interface ErrorAggregation {
+  totalCount: number;           // 总捕获数（crash + error）
+  crashCount: number;            // 致命错误数
+  errorCount: number;            // 非致命错误数
+  byModule: Record<string, number>;   // 按模块聚合
+  byCode: Record<string, number>;     // 按错误码聚合
+  byType: Record<string, number>;     // 按捕获类型聚合
+  recentReports: StabilityReport[];   // 最近报告（环形缓冲）
+  ratePerMinute: number;             // 每分钟错误速率
+  rateLimited: boolean;             // 是否触发限流
+}
+```
+
+### ReporterCenter 集成
+
+注入 `reporterCenter` 后，崩溃/错误报告转换为 `ErrorReport` 格式经其 `dispatch` 分发到所有注册的 reporter（Sentry/控制台/自定义）：
+
+```typescript
+const monitor = new StabilityMonitor({ reporterCenter: ReporterCenter });
+// 崩溃 → ReporterCenter.dispatch(ErrorReport) → 所有 reporter
+```
+
+转换规则：`StabilityReport.error` → `ErrorReport.message/name/code`；`module` 透传；`recovered=false`（全局捕获未恢复）；`extra` 附 stabilityType/fatal/reportId/recentOperations。
+
+### 行为说明
+
+- **致命性判定**：uncaughtException 恒致命；unhandledRejection 默认非致命（`fatalUnhandledRejection=true` 时致命）；manual 恒非致命
+- **限流**：滑动窗口（windowMs 内 maxPerWindow 次）；超出丢弃计入 droppedCount（防崩溃风暴洪水）；maxPerWindow=0 不限流
+- **环形缓冲**：最近报告（maxRecentReports）与最近操作（maxRecentOperations）超限丢弃最旧
+- **崩溃上下文**：recordOperations=true 时崩溃报告附 recentOperations（「崩溃前正在执行什么操作」）
+- **回调容错**：onCrash/onError 抛错不中断捕获与聚合（日志记录）
+- **ReporterCenter 容错**：dispatch 同步抛错/异步 reject 静默（本地聚合已完成）
+- **堆栈裁剪**：sanitizeStack 自定义裁剪；裁剪抛错保留原始堆栈
+- **非 Error 值转换**：captureError 接收任意值，内部 toError 转换（String(value) 构造）
+- **深拷贝隔离**：getRecentReports 返回深拷贝副本（含嵌套 error/recentOperations/extra）
+- **禁用模式**：enabled=false 时不注册全局源，手动 captureError 仍可用（错误监控不依赖全局源）
 
 ---
 

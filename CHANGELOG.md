@@ -30,18 +30,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 门控语义：`encrypt && encryptionKey` 同时满足才加密；异步 cipher 支持（Promise await）
   - pick 过滤 + 加密组合：getPersistState 先过滤字段再序列化加密（仅持久化字段被加密）
   - decrypt 失败容错：损坏数据 load 返回 null（状态保持初始，不应用损坏数据）
+- **oh-core 稳定性监控（StabilityMonitor）**
+  - 全局错误捕获：uncaughtException（恒致命）+ unhandledRejection（默认非致命，fatalUnhandledRejection 严格模式）；GlobalErrorSource 平台抽象（Node process / 浏览器 window / 自定义注入，不耦合具体运行时）
+  - 崩溃报告：StabilityReport（error/type/fatal/recentOperations 崩溃上下文）+ recordOperation 最近操作环形缓冲（「崩溃前正在执行什么操作」诊断）
+  - 错误监控聚合：ErrorAggregation（byModule/byCode/byType 计数 + ratePerMinute 速率 + recentReports 环形缓冲 + rateLimited 限流标志）
+  - 滑动窗口限流：rateLimit（maxPerWindow/windowMs）防崩溃风暴洪水；超出丢弃计入 droppedCount
+  - ReporterCenter 集成：StabilityReport → ErrorReport 转换经 dispatch 分发到所有 reporter（Sentry/控制台/自定义）；dispatch 同步抛错/异步 reject 静默容错
+  - 回调与容错：onCrash/onError 回调（抛错不中断捕获）+ sanitizeStack 堆栈裁剪（生产敏感行裁剪）+ 非 Error 值 toError 转换 + getRecentReports 深拷贝隔离
+  - 生命周期：start/stop/dispose（幂等）+ enabled=false 禁用模式（仅手动 captureError）+ 未注册全局源时手动捕获仍可用
 
 #### Changed
-- API 文档：core.md 补充 ConfigCenter/FeatureFlagCenter 章节、state.md 补充状态加密章节 + StoreDefinition 接口更新（history/sync/profiler/onError 字段）
+- API 文档：core.md 补充 ConfigCenter/FeatureFlagCenter/StabilityMonitor 章节、state.md 补充状态加密章节 + StoreDefinition 接口更新（history/sync/profiler/onError 字段）
 - oh-state PersistConfig 新增 `encrypt`/`encryptionKey`/`cipher`；oh-persist PersistConfig 新增 `cipher`
-- oh-core index.ts 导出 ConfigCenter/FeatureFlagCenter 及全部类型；oh-state index.ts 导出 StateCipherShape
+- oh-core index.ts 导出 ConfigCenter/FeatureFlagCenter/StabilityMonitor 及全部类型；oh-state index.ts 导出 StateCipherShape
 - FeatureFlagCenter 与 ConfigCenter 协同模式：开关定义可远程下发（应用层 defineFlag 同步）
+- StabilityMonitor 与 ReporterCenter 协同模式：崩溃报告经 ReporterCenter 分发（复用现有上报基础设施）
 
 #### Fixed
-- （本批次无缺陷修复——三项特性均为新增能力，测试驱动一次通过）
+- **oh-core StabilityMonitor Logger this 绑定缺陷**（`const logFn = fatal ? Logger.error : Logger.warn` 解构引用致调用时 this 丢失 → this.emit undefined；改为直接方法调用保持绑定）
+- **oh-core StabilityMonitor getRecentReports 浅拷贝缺陷**（`{ ...r }` 未嵌套克隆 error/recentOperations/extra → 外部修改污染内部状态；改为深拷贝副本）
+- **oh-core reporter-boundary 测试 flaky 修复**（`expect(duration).toBe(0)` 在 Date.now() 毫秒精度下同步 handler 常跨毫秒边界致 0/1 抖动 → 改为 `toBeLessThan(10)` 容差断言，语义不变：验证同步快速路径无超时竞争）
 
 #### Metrics
-- Unit tests: **748 tests / 23 suites 全部通过**（新增 ConfigCenter 35 + FeatureFlagCenter 45 + 状态加密端到端 13）
+- Unit tests: **833 tests / 26 suites 全部通过**（新增 ConfigCenter 35 + FeatureFlagCenter 45 + 状态加密端到端 13 + StabilityMonitor 40）
 - lint / type-check 全绿
 
 ### Added
