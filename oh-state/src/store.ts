@@ -318,7 +318,7 @@ export class StoreImpl<S extends object> implements Store<S> {
         await this.persistor.clear();
       }
       Logger.info('state', `Clearing persisted store: ${this.name}`);
-    } catch (error) {
+    } catch {
       // 静默失败
     }
   }

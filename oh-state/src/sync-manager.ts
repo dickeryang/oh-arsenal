@@ -1,5 +1,4 @@
 import type {
-  SyncBridge,
   SyncMessage,
   SyncManagerConfig,
   SyncEvent,

@@ -158,4 +158,4 @@ export type {
 export { CoreErrorCode, LogLevel } from './types';
 
 // 导出版本信息
-export const VERSION = '0.2.0';
+export const VERSION = '0.4.0';

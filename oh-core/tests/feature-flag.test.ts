@@ -1,5 +1,5 @@
 import { FeatureFlagCenter, createFeatureFlagCenter } from '../src/feature-flag';
-import type { FeatureFlagDefinition, FlagContext } from '../src/feature-flag-types';
+import type { FeatureFlagDefinition } from '../src/feature-flag-types';
 
 /**
  * OH-Arsenal 功能开关单元测试

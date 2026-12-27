@@ -335,7 +335,6 @@ export interface PersistPluginShape {
   priority?: number;
   /** 是否启用 */
   enabled?: boolean;
-  [key: string]: unknown;
 }
 
 /**

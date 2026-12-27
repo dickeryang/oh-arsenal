@@ -1,5 +1,5 @@
 import { SecurityAuditor, createSecurityAuditor } from '../src/security-auditor';
-import type { PermissionPolicy, AuditRecord, PermissionContext } from '../src/security-audit-types';
+import type { PermissionPolicy, AuditRecord } from '../src/security-audit-types';
 
 /**
  * OH-Arsenal 安全审计器单元测试
@@ -343,7 +343,7 @@ describe('SecurityAuditor', () => {
     });
 
     it('should record duration', () => {
-      const result = auditor.guard(
+      auditor.guard(
         { actor: 'user-1', action: 'login' },
         () => {
           // 模拟耗时操作

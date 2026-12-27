@@ -5,6 +5,7 @@ import {
   wrapFactoryErrors,
   type FactoryFn,
 } from '../src/factory-utils';
+import { Container } from '../src/container';
 
 /**
  * OH-Arsenal 工厂组合工具单元测试
@@ -252,8 +253,7 @@ describe('factory-utils', () => {
     });
 
     it('should integrate with Container register (composed factory as provider)', () => {
-      // 动态导入 Container 验证集成（避免循环导入用 require）
-      const { Container } = require('../src/container');
+      // 与 Container 组合使用验证集成
       const container = new Container();
 
       // 基础工厂直接使用 factoryArgs（Container 将 factoryArgs 作为首参原样传入）

@@ -550,7 +550,7 @@ class PersistorRegistrar implements DevToolsRegistrar {
  * Store 接口（oh-state StoreImpl 需满足）
  */
 export interface StoreLike {
-  state: Record<string, unknown>;
+  state: object;
   getActions?(): string[];
   getGetters?(): string[];
   getSubscriberCount?(): number;

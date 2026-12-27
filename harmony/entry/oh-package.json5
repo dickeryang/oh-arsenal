@@ -1,0 +1,10 @@
+{
+  "name": "entry",
+  "version": "0.4.0",
+  "description": "OH-Arsenal Cloud Test host application",
+  "main": "",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@oh-arsenal/core": "file:../har"
+  }
+}

@@ -1,7 +1,6 @@
 import type { ErrorReport, ErrorModule } from './types';
 import type {
   GlobalErrorSource,
-  ReporterCenterLike,
   OperationRecord,
   StabilityReport,
   ErrorAggregation,

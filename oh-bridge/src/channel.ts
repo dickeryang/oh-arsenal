@@ -9,7 +9,6 @@ import type {
   MiddlewareContext,
   MiddlewareEntry,
   EventStore,
-  EventPersistenceConfig,
   FilterFn,
   FilterChainEntry,
   FilterChainResult,
@@ -34,7 +33,7 @@ interface ListenerWrapper<T extends EventPayload = EventPayload> {
  * 
  * 提供类型安全的事件发布和订阅机制
  */
-export class Channel<TEvents extends Record<string, EventPayload> = Record<string, EventPayload>> {
+export class Channel<TEvents extends object = Record<string, EventPayload>> {
   private listeners: Map<string, ListenerWrapper<any>[]> = new Map();
   // profiler/onError/replay/middleware/eventPersistence/filters 为可选注入（Required 仅约束原有三字段），保留 undefined 语义
   private config: Required<Pick<ChannelConfig, 'debug' | 'maxListeners' | 'errorHandler'>> &

@@ -340,7 +340,7 @@ describe('SyncManager', () => {
       manager.onSyncEvent((e) => { events.push(e.type); });
       manager.registerStore('counter', {
         getState: () => ({ count: 0 }),
-        applyState: (state) => {},
+        applyState: (_state) => {},
       });
 
       manager.broadcastStateChange('counter', { count: 1 });
@@ -616,7 +616,7 @@ describe('Store sync 集成', () => {
   });
 
   it('should register store to sync manager on define', () => {
-    const store = defineStore('counter', {
+    defineStore('counter', {
       state: () => ({ count: 0 }),
       sync: { manager },
     });
@@ -687,7 +687,7 @@ describe('Store sync 集成', () => {
   });
 
   it('should not broadcast when applying remote state (loop suppression)', async () => {
-    const store = defineStore('counter', {
+    defineStore('counter', {
       state: () => ({ count: 0 }),
       sync: { manager },
     });

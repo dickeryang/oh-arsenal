@@ -1,5 +1,5 @@
 import { ABTestManager, createABTestManager } from '../src/abtest';
-import type { ExperimentDefinition, ABTestConfig } from '../src/abtest-types';
+import type { ExperimentDefinition } from '../src/abtest-types';
 
 /**
  * OH-Arsenal A/B 测试单元测试
@@ -794,7 +794,7 @@ describe('ABTestManager', () => {
     it('should compute variant stats correctly (count/mean/variance)', () => {
       // control 分支：3 个观测 [1, 0, 1]（mean=0.667）
       // 需找到分配到 control 的用户
-      let controlUsers: string[] = [];
+      const controlUsers: string[] = [];
       for (let i = 0; i < 100 && controlUsers.length < 3; i++) {
         if (abtest.getVariant('checkout-redesign', `user-${i}`)!.variant === 'control') {
           controlUsers.push(`user-${i}`);

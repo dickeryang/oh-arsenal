@@ -1,0 +1,8 @@
+{
+  "name": "@oh-arsenal/core",
+  "version": "0.4.0",
+  "description": "ArkTS 高性能响应式状态管理与依赖注入框架",
+  "main": "./src/main/ets/Index.ets",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

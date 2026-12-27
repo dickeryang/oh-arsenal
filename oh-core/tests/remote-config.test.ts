@@ -447,7 +447,7 @@ describe('RemoteConfigProvider', () => {
 
   describe('并发刷新互斥', () => {
     it('should not race concurrent refresh (loading lock)', async () => {
-      let loadDelay = 0;
+      const loadDelay = 0;
       const source: ConfigSource = {
         load: async () => {
           await new Promise((r) => setTimeout(r, 20)); // 模拟慢远程
@@ -457,7 +457,7 @@ describe('RemoteConfigProvider', () => {
       const provider = new RemoteConfigProvider({ source, cacheTtl: 0, immediate: false });
 
       // 并发刷新：第二个应等待第一个（返回当前缓存或空）
-      const [r1, r2] = await Promise.all([provider.refresh(), provider.refresh()]);
+      const [r1] = await Promise.all([provider.refresh(), provider.refresh()]);
 
       // 两者都返回有效配置（第二个走互斥返回缓存/空，不重复打远程）
       expect(r1).toEqual({ v: 1 });

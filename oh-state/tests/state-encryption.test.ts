@@ -1,3 +1,4 @@
+import { createEncryptPlugin } from '../../oh-persist/src/builtin-plugins';
 import { defineStore } from '../src/store';
 import type { StateCipherShape } from '../src/types';
 import { createPersistor } from '../../oh-persist/src';
@@ -75,17 +76,14 @@ describe('状态加密端到端（Store + Persistor cipher 注入）', () => {
     it('should invoke custom cipher encrypt during persist and decrypt during load', async () => {
       let encryptCalled = false;
       let decryptCalled = false;
-      let capturedKey = '';
 
       const recordingCipher: StateCipherShape = {
-        encrypt: async (data, key) => {
+        encrypt: async (data, _key) => {
           encryptCalled = true;
-          capturedKey = key;
           return `ENC:${typeof data === 'string' ? data : new TextDecoder().decode(data)}`;
         },
-        decrypt: async (data, key) => {
+        decrypt: async (data, _key) => {
           decryptCalled = true;
-          capturedKey = key;
           const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
           return str.startsWith('ENC:') ? str.slice(4) : str;
         },
@@ -382,8 +380,6 @@ describe('状态加密端到端（Store + Persistor cipher 注入）', () => {
   describe('与插件系统协同', () => {
     it('should prefer encrypt plugin over config.cipher when both present', async () => {
       // 插件 findByCapability('encryptSerialized') 优先于 config.cipher（Persistor 逻辑）
-      const { createEncryptPlugin } = require('../../oh-persist/src/builtin-plugins');
-
       const pluginCipher: StateCipherShape = {
         encrypt: async (data) => `PLUGIN:${data}`,
         decrypt: async (data) => (typeof data === 'string' && data.startsWith('PLUGIN:') ? data.slice(7) : data),

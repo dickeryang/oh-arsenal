@@ -1,0 +1,6 @@
+{
+  "name": "liboharsenal_napi.so",
+  "types": "./index.d.ts",
+  "version": "0.4.0",
+  "description": "OH-Arsenal NAPI bridge type declarations"
+}

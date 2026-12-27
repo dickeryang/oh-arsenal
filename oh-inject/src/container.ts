@@ -1,4 +1,4 @@
-import type { Provider, Scope, ContainerStats, InjectionConfig, ConditionalProvider, InjectContainerRef, ModuleLoader, DynamicModuleConfig } from './types';
+import type { Provider, Scope, ContainerStats, InjectionConfig, ConditionalProvider, InjectContainerRef, DynamicModuleConfig } from './types';
 import { InjectError, InjectErrorCode } from './types';
 import { Logger } from '../../oh-core/src';
 
@@ -413,12 +413,8 @@ export class Container {
           Logger.debug('inject', `Dynamic cache hit: ${key}`);
         }
 
-        try {
-          return (await cachedPromise) as T;
-        } catch (error) {
-          // 缓存的 Promise 已失败但未被清除（极端竞态）：透传
-          throw error;
-        }
+        // 缓存的 Promise 已失败但未被清除时，await 会直接透传异常
+        return (await cachedPromise) as T;
       }
     }
 

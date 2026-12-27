@@ -1,3 +1,4 @@
+import { createFieldFilterPlugin } from '../src/builtin-plugins';
 import { createSensitiveDataPlugin } from '../src/sensitive-data-plugin';
 import { PluginManager } from '../src/plugin-manager';
 import type { PersistPluginContext } from '../src/plugin-types';
@@ -419,8 +420,6 @@ describe('createSensitiveDataPlugin', () => {
 
   describe('与 field-filter 插件协同（管道组合）', () => {
     it('should work in PluginManager pipeline (sensitive-data before field-filter)', async () => {
-      const { createFieldFilterPlugin } = require('../src/builtin-plugins');
-
       const manager = new PluginManager({
         plugins: [
           createSensitiveDataPlugin({ rules: [{ pattern: 'password' }] }), // priority 9

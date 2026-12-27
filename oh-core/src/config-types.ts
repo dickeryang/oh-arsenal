@@ -13,7 +13,7 @@
  * 内置三个标准环境；应用可扩展自定义环境（如 test/canary）。
  * 未识别环境回退到 'default' 层。
  */
-export type EnvironmentName = 'development' | 'staging' | 'production' | 'default' | (string & {});
+export type EnvironmentName = 'development' | 'staging' | 'production' | 'default' | (string & Record<never, never>);
 
 /**
  * 配置值类型（可序列化的任意值）

@@ -171,14 +171,14 @@ describe('PluginManager', () => {
       manager.use({
         name: 'second',
         priority: 2,
-        beforePersist: (ctx) => { order.push('second-before'); },
-        transformPersist: (ctx) => { order.push('second-transform'); },
+        beforePersist: (_ctx) => { order.push('second-before'); },
+        transformPersist: (_ctx) => { order.push('second-transform'); },
       });
       manager.use({
         name: 'first',
         priority: 1,
-        beforePersist: (ctx) => { order.push('first-before'); },
-        transformPersist: (ctx) => { order.push('first-transform'); },
+        beforePersist: (_ctx) => { order.push('first-before'); },
+        transformPersist: (_ctx) => { order.push('first-transform'); },
       });
 
       await manager.runPersistPipeline({ data: 1 });
@@ -263,7 +263,7 @@ describe('PluginManager', () => {
       manager.use({
         name: 'async-slow',
         priority: 1,
-        beforePersist: async (ctx) => {
+        beforePersist: async (_ctx) => {
           await new Promise((r) => setTimeout(r, 10));
           order.push('async-done');
         },
@@ -271,7 +271,7 @@ describe('PluginManager', () => {
       manager.use({
         name: 'sync-after',
         priority: 2,
-        beforePersist: (ctx) => { order.push('sync-after'); },
+        beforePersist: (_ctx) => { order.push('sync-after'); },
       });
 
       await manager.runPersistPipeline({});
@@ -284,9 +284,9 @@ describe('PluginManager', () => {
       manager.use({
         name: 'mutator',
         priority: 1,
-        beforePersist: async (ctx) => {
+        beforePersist: async (_ctx) => {
           // 管道执行期间注册新插件（快照语义：不影响本次）
-          manager.use({ name: 'late', beforePersist: (c) => { order.push('late'); } });
+          manager.use({ name: 'late', beforePersist: (_c) => { order.push('late'); } });
           await new Promise((r) => setTimeout(r, 5));
           order.push('mutator-done');
         },
@@ -326,9 +326,9 @@ describe('PluginManager', () => {
       const order: string[] = [];
       manager.use({
         name: 'loader',
-        beforeLoad: (ctx) => { order.push('before'); },
-        transformLoad: (ctx) => { order.push('transform'); },
-        afterLoad: (ctx) => { order.push('after'); },
+        beforeLoad: (_ctx) => { order.push('before'); },
+        transformLoad: (_ctx) => { order.push('transform'); },
+        afterLoad: (_ctx) => { order.push('after'); },
       });
 
       await manager.runLoadPipeline({ raw: true });
@@ -432,7 +432,7 @@ describe('PluginManager', () => {
 
   describe('执行统计', () => {
     it('should track executedCount per plugin', async () => {
-      manager.use({ name: 'counter', beforePersist: (ctx) => { /* noop */ } });
+      manager.use({ name: 'counter', beforePersist: (_ctx) => { /* noop */ } });
 
       await manager.runPersistPipeline({});
       await manager.runPersistPipeline({});

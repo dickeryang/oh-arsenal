@@ -25,7 +25,7 @@ export type AuditActionType =
   | 'experiment:change' // A/B 实验变更
   | 'flag:change'    // 功能开关变更
   | 'system:error'   // 系统错误（安全相关）
-  | (string & {}); // 开放扩展
+  | (string & Record<never, never>); // 开放扩展
 
 /**
  * 审计操作结果

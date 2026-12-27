@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>OH-Arsenal DevTools</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">OH-Arsenal <span class="sub">Remote DevTools</span></div>
+      <div class="conn">
+        <span id="status" class="badge off">未连接</span>
+        <input id="endpoint" type="text" value="ws://127.0.0.1:9229" aria-label="Bridge endpoint" />
+        <button id="connect">连接</button>
+        <button id="refresh" disabled>刷新快照</button>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <label><input id="auto" type="checkbox" /> 自动刷新</label>
+      <select id="interval" aria-label="刷新间隔">
+        <option value="1000">1s</option>
+        <option value="2000" selected>2s</option>
+        <option value="5000">5s</option>
+      </select>
+      <label>模块</label>
+      <select id="module" aria-label="模块过滤">
+        <option value="all">全部</option>
+        <option value="state">state</option>
+        <option value="inject">inject</option>
+        <option value="bridge">bridge</option>
+        <option value="persist">persist</option>
+        <option value="profiler">profiler</option>
+      </select>
+      <button id="history">查看历史</button>
+      <button id="clear-history">清空历史</button>
+      <span id="meta" class="meta"></span>
+    </section>
+
+    <div id="error" class="error" hidden></div>
+
+    <section id="summary" class="summary"></section>
+
+    <section class="viewer">
+      <pre id="output">连接本地中继后点击「刷新快照」。启动方式：npm run devtools:bridge</pre>
+    </section>
+
+    <script src="panel.js"></script>
+  </body>
+</html>

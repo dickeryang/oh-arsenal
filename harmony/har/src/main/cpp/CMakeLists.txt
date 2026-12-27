@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.5.0)
+project(oh_arsenal_napi)
+
+set(NATIVERENDER_ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR})
+if(DEFINED PACKAGE_FIND_FILE)
+  include(${PACKAGE_FIND_FILE})
+endif()
+
+add_library(oharsenal_napi SHARED napi_init.cpp)
+target_link_libraries(oharsenal_napi PUBLIC libace_napi.z.so)

@@ -54,5 +54,21 @@ export type {
   DevToolsRegistrar,
 } from './types';
 
+// 导出远程调试协议桥
+export {
+  DevToolsRemoteBridge,
+  DEVTOOLS_METHODS,
+  REMOTE_PROTOCOL_VERSION,
+  RPC_ERROR,
+} from './remote-bridge';
+export type {
+  DevToolsRpcRequest,
+  DevToolsRpcResponse,
+  DevToolsRpcError,
+  DevToolsRpcInfo,
+  DevToolsRpcMethod,
+  DevToolsTransport,
+} from './remote-bridge';
+
 // 导出枚举/常量
 export { VERSION } from './version';

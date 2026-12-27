@@ -1,0 +1,9 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "oh-arsenal",
+  "version": "0.4.0",
+  "description": "OH-Arsenal HarmonyOS HAR packaging project",
+  "main": "",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

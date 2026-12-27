@@ -411,7 +411,7 @@ export class Persistor {
   async exists(): Promise<boolean> {
     try {
       return await this.adapter.has(this.config.key);
-    } catch (error) {
+    } catch {
       return false;
     }
   }

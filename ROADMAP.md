@@ -63,9 +63,9 @@
   - [x] 错误恢复机制（同步/异步恢复策略 + 冷却防抖）
   - [x] 错误上报集成（oh-core ReporterCenter：多 reporter 优先级/filter/超时/分发历史）
 
-**延期项**（工具链/协议依赖，转入 v0.3.0）：
-- [ ] C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 需 OpenHarmony NAPI 交叉编译工具链
-- [ ] Chrome DevTools 扩展 → 需 Remote Debugging 协议设计
+**延期项**（转入 v0.3.0）：
+- [ ] C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 编译链路已就绪（`npm run build:har`），待实现加速函数
+- [x] Chrome DevTools 扩展 → 已在 v0.4.0 落地（JSON-RPC 协议桥 + MV3 面板 + 本地中继）
 
 **实际成果**：
 - 235 tests / 12 suites 全部通过（新增 oh-core 98 + oh-devtools 33）
@@ -103,9 +103,9 @@
   - [x] 事件持久化—— EventStore 接口 + InMemoryEventStore + Channel 委托（错误策略/跨重启恢复）
   - [x] 事件过滤链—— FilterChain 准入控制（优先级排序 + 拒绝短路 + 安全侧错误处理）
 
-**延期项（工具链/协议依赖，转入 v0.4+）**：
-- [ ] C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 需 OpenHarmony NAPI 交叉编译工具链
-- [ ] Chrome DevTools 扩展 → 需 Remote Debugging 协议设计
+**延期项（转入 v0.4+）**：
+- [ ] C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 编译链路已就绪（`npm run build:har`），待实现加速函数
+- [x] Chrome DevTools 扩展 → 已在 v0.4.0 落地（JSON-RPC 协议桥 + MV3 面板 + 本地中继）
 
 **实际成果**：
 - 700 tests / 22 suites 全部通过（v0.3.0 新增 339：状态历史 36 + 懒加载/循环 16 + 回放/中间件 32 + 持久化插件/委托 79 + 条件注入/工厂 47 + 事件持久化/过滤链 48 + 状态同步 47 + 动态模块 18）
@@ -115,7 +115,7 @@
 - [x] 高级特性可用（状态历史/时间旅行/持久化插件/跨标签页同步/懒加载/条件注入/工厂增强/动态模块/事件回放/中间件/持久化/过滤链全部落地）
 - [x] 扩展性提升（ModuleLoader/SyncBridge/PluginManager/EventStore 四大抽象层，传输/存储/加载机制均可注入替换）
 - [x] 开发者体验优化（Profiler 测量基础 + Logger 分级 + ErrorBoundary 边界 + DevTools 面板 + 工厂组合工具）
-- ~~C++ NAPI 加速落地（性能提升 10x 验证）~~ → 工具链未就绪，转入 v0.4+（Profiler 已提供测量验证基础）
+- ~~C++ NAPI 加速落地（性能提升 10x 验证）~~ → 编译链路已就绪，加速函数实现转入 v0.4+（Profiler 已提供测量验证基础）
 
 ---
 
@@ -141,11 +141,16 @@
   - [x] 敏感数据保护—— createSensitiveDataPlugin（模式匹配：键名/点号路径/通配符/正则 + 4 种脱敏策略 redact/mask/hash/remove + 递归嵌套 + 深拷贝隔离 + field-filter 协同）
   - [x] 安全审计工具—— SecurityAuditor（RBAC/ABAC 权限检查 + guard 一体化包装 + 审计记录环形缓冲 + 敏感字段自动脱敏 + 合规报告 + 事件流订阅）
 
-**延期项（工具链依赖，转入 v0.5+）**：
-- [ ] 内存泄漏检测 → 需 WeakRef/FinalizationRegistry 运行时验证 + 真机堆快照工具链
+- [x] **开发者工具（Chrome DevTools 扩展）**
+  - [x] `oh-devtools` Remote Debugging 协议桥（JSON-RPC 2.0：getInfo / getSnapshot / getHistory / clearHistory，传输层通过 `DevToolsTransport` 注入）
+  - [x] Chrome MV3 扩展（快照树、模块过滤、统计卡片、自动刷新、历史查看）
+  - [x] 本地 WebSocket 中继 `npm run devtools:bridge` 与 HAR/NAPI 交叉编译链路 `npm run build:har`
+
+**延期项（转入 v0.5+）**：
+- [ ] 内存泄漏检测 → TS 类型（`lib: ES2021`）、Node `--expose-gc` 与 AGC 云测宿主包（`npm run build:host`）已就绪；云测稳定性专项可给出内存泄漏结论，WeakRef 运行时与 rawheap 堆快照仍待本地 USB 真机/模拟器验证
 
 **实际成果**：
-- 1003 tests / 30 suites 全部通过（v0.4.0 新增 303：ConfigCenter 35 + FeatureFlagCenter 45 + StabilityMonitor 40 + ABTest 61 + RemoteConfig 29 + 敏感数据 29 + SecurityAuditor 51 + 状态加密 13）—— **1000+ 测试里程碑达成**
+- 1010 tests / 31 suites 全部通过（v0.4.0 新增 310：ConfigCenter 35 + FeatureFlagCenter 45 + StabilityMonitor 40 + ABTest 61 + RemoteConfig 29 + 敏感数据 29 + SecurityAuditor 51 + 状态加密 13 + Remote Debugging 协议桥 7）—— **1000+ 测试里程碑达成**
 - lint / type-check / build 全绿
 
 **预期成果对照**：
@@ -342,7 +347,7 @@
 | v0.1.0 | 2026-12-25 | MVP 版本，四大核心模块（inject/state/bridge/persist） | ✅ 已发布 |
 | v0.2.0 | 2026-12-26 | 性能基准 Profiler + 错误边界/上报中心 + DevTools 面板 | ✅ 已发布 |
 | v0.3.0 | 2026-12-27 | 状态历史/时间旅行/持久化插件/跨标签页同步 + 事件回放/中间件/持久化/过滤链 + 懒加载/条件注入/工厂增强/动态模块加载 | ✅ 已发布 |
-| v0.4.0 | 计划中 | 企业特性与稳定性（多环境、A/B 测试、监控） | 🔜 计划中 |
+| v0.4.0 | 2026-12-27 | 企业特性与稳定性（多环境、A/B 测试、监控） | ✅ 已发布 |
 | v0.5.0 | 计划中 | 社区建设与生态完善（SIG 孵化、插件市场） | 🔜 计划中 |
 | v1.0.0 | 计划中 | 稳定版发布（API 冻结、LTS、100% 测试覆盖） | 🔜 计划中 |
 | v2.0.0 | 远期规划 | 跨平台扩展与生态繁荣（Android/iOS/Web） | 💭 远期 |

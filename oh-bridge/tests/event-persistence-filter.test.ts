@@ -1,6 +1,6 @@
 import { Channel } from '../src/channel';
 import { InMemoryEventStore, createInMemoryEventStore } from '../src/event-store';
-import type { EventStore, RecordedEvent } from '../src/types';
+import type { EventStore } from '../src/types';
 
 /**
  * OH-Arsenal 事件持久化 + 过滤链单元测试
@@ -383,7 +383,7 @@ describe('Channel 事件过滤链', () => {
   describe('注册管理', () => {
     it('should add filter and return unregister function', () => {
       channel = new Channel('filters');
-      const off = channel.addFilter('f1', (payload) => true);
+      const off = channel.addFilter('f1', (_payload) => true);
 
       expect(channel.getFilters()).toHaveLength(1);
       expect(channel.getFilters()[0].name).toBe('f1');
@@ -501,9 +501,9 @@ describe('Channel 事件过滤链', () => {
       channel = new Channel('order');
       const order: string[] = [];
 
-      channel.addFilter('second', (payload) => { order.push('second'); return true; }, 2);
-      channel.addFilter('first', (payload) => { order.push('first'); return true; }, 1);
-      channel.addFilter('third', (payload) => { order.push('third'); return true; }, 3);
+      channel.addFilter('second', (_payload) => { order.push('second'); return true; }, 2);
+      channel.addFilter('first', (_payload) => { order.push('first'); return true; }, 1);
+      channel.addFilter('third', (_payload) => { order.push('third'); return true; }, 3);
 
       channel.subscribe('user:login', () => {
         expect(order).toEqual(['first', 'second', 'third']);
@@ -548,12 +548,12 @@ describe('Channel 事件过滤链', () => {
       channel = new Channel('async-filter');
       const order: string[] = [];
 
-      channel.addFilter('async-slow', async (payload) => {
+      channel.addFilter('async-slow', async (_payload) => {
         await new Promise((r) => setTimeout(r, 10));
         order.push('async-done');
         return true;
       }, 0);
-      channel.addFilter('sync-after', (payload) => { order.push('sync-after'); return true; }, 1);
+      channel.addFilter('sync-after', (_payload) => { order.push('sync-after'); return true; }, 1);
 
       channel.subscribe('user:login', () => {
         expect(order).toEqual(['async-done', 'sync-after']); // 异步顺序保证

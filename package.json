@@ -1,23 +1,28 @@
 {
   "name": "oh-arsenal",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "ArkTS 高性能响应式状态管理与依赖注入框架",
   "private": true,
   "scripts": {
     "lint": "eslint \"oh-*/**/*.ts\" --max-warnings 0",
     "type-check": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
+    "build:har": "bash scripts/build-har.sh",
+    "build:host": "bash scripts/build-host.sh",
+    "devtools:bridge": "npm run build && node scripts/devtools-bridge.mjs",
     "test": "jest",
     "test:coverage": "jest --coverage",
     "test:performance": "jest --selectProjects performance --passWithNoTests || echo 'No performance tests configured, skipping'"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",
-    "@typescript-eslint/eslint-plugin": "^7.18.0",
-    "@typescript-eslint/parser": "^7.18.0",
+    "@types/ws": "^8.18.2",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "eslint": "^8.57.1",
     "jest": "^29.7.0",
     "ts-jest": "^29.1.2",
-    "typescript": "^5.4.5"
+    "typescript": "^5.9.3",
+    "ws": "^8.23.4"
   }
 }

@@ -46,4 +46,4 @@ export type {
 export { InjectError, InjectErrorCode } from './types';
 
 // 导出版本信息
-export const VERSION = '0.1.0';
+export const VERSION = '0.4.0';

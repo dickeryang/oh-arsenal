@@ -39,7 +39,7 @@ export class EventBus {
    * const cartChannel = eventBus.channel('cart');
    * ```
    */
-  channel<TEvents extends Record<string, EventPayload> = Record<string, EventPayload>>(
+  channel<TEvents extends object = Record<string, EventPayload>>(
     name: string,
     config?: ChannelConfig
   ): Channel<TEvents> {

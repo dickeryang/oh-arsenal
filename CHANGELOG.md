@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### v0.4.0 (2026-12-27)
 
-🔄 In progress — 企业特性与稳定性（首批特性已落地）
+✅ 已发布 — 企业特性、稳定性与开发者工具
 
 #### Added
+- **oh-devtools 远程调试协议与 Chrome DevTools 扩展**
+  - `DevToolsRemoteBridge`（JSON-RPC 2.0：getInfo / getSnapshot / getHistory / clearHistory，`DevToolsTransport` 传输抽象，不耦合具体通道）
+  - `chrome-extension/` MV3 面板（汇总卡片、模块过滤、自动刷新、快照历史）与本地 WebSocket 中继 `npm run devtools:bridge`
+- **HarmonyOS HAR / NAPI 工程与构建链路**
+  - `harmony/` Hvigor 工程与 `scripts/build-har.sh`（`npm run build:har`），一次生成 HAR 与 arm64-v8a `liboharsenal_napi.so`；`tsconfig` 升级 ES2021 支持 WeakRef/FinalizationRegistry
+  - `harmony/entry` AGC 云测宿主 HAP 与 `npm run build:host`，产出包含 HAR + NAPI 的未签名 `.hap`/`.app`，签名后可直接提交华为云测试
 - **oh-core 配置中心（ConfigCenter）**
   - 多环境合并：base → default 层 → 当前环境层（仅合并当前环境相关层，防其他环境配置泄漏）；嵌套深合并 + 数组/基本类型浅替换
   - 环境感知：`get('api.url')` 点路径读取 + `section()` 段副本 + `has()` 存在检查 + `setEnvironment()` 运行时切换

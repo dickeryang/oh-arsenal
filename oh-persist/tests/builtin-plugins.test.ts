@@ -312,7 +312,7 @@ describe('builtin-plugins', () => {
       const compressSpy = jest.fn();
       const mockCompressor = {
         compress: async (data: string) => { compressSpy(data); return new Uint8Array([1, 2, 3]); },
-        decompress: async (data: string | Uint8Array) => 'decompressed',
+        decompress: async (_data: string | Uint8Array) => 'decompressed',
       };
 
       const plugin = createCompressPlugin({ compressor: mockCompressor, minThreshold: 100 }) as ReturnType<typeof createCompressPlugin>;

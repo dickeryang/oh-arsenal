@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "app_name", "value": "OH-Arsenal TestHost" },
+    { "name": "module_desc", "value": "OH-Arsenal cloud test host module" },
+    { "name": "EntryAbility_desc", "value": "OH-Arsenal cloud test host ability" }
+  ]
+}

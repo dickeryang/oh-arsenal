@@ -352,7 +352,7 @@ describe('ConfigCenter', () => {
 
       const remote: ConfigSource = {
         load: () => ({ v: 1 }),
-        watch: (cb) => { watchCalled = true; return () => {}; },
+        watch: (_cb) => { watchCalled = true; return () => {}; },
       };
 
       await config.setRemoteSource(remote);

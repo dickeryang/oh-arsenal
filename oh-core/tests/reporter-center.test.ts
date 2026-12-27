@@ -204,7 +204,7 @@ describe('ReporterCenter', () => {
 
       const result = await center.dispatch(makeReport({ module: 'inject' }));
 
-      expect(handler).not.toThrow;
+      expect(handler).not.toThrow();
       expect(result.results[0].status).toBe('skipped');
     });
 

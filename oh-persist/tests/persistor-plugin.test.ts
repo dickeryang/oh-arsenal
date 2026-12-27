@@ -1,5 +1,6 @@
 import { Persistor } from '../src/persistor';
-import { createFieldFilterPlugin, createMigrationPlugin, createEncryptPlugin } from '../src/builtin-plugins';
+import { PluginManager } from '../src/plugin-manager';
+import { createFieldFilterPlugin, createMigrationPlugin, createEncryptPlugin, createDebouncePlugin } from '../src/builtin-plugins';
 import type { PersistConfig } from '../src/types';
 
 /**
@@ -75,7 +76,6 @@ describe('Persistor 插件管道集成', () => {
 
       // 阶段 2：模拟应用升级——注入迁移插件 + 升级版本配置（真实场景：新代码带新配置重建 Persistor 但共享存储；
       // 此处 adapter 实例隔离，用配置注入等价模拟）
-      const { PluginManager } = require('../src/plugin-manager');
       const manager = new PluginManager({
         config: { ...baseConfig, key: 'mig_plugin_store', version: 2 },
         plugins: [createMigrationPlugin({ version: 2, migrate: migrateFn })],
@@ -226,7 +226,6 @@ describe('Persistor 插件管道集成', () => {
     });
 
     it('should allow persist when debounce window elapsed', async () => {
-      const { createDebouncePlugin } = require('../src/builtin-plugins');
       const debounce = createDebouncePlugin({ minInterval: 500 });
 
       const persistor = new Persistor({

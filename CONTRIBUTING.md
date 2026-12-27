@@ -58,10 +58,12 @@
 
 | 工具 | 版本 | 用途 |
 |------|------|------|
-| **DevEco Studio** | 5.0+ | OpenHarmony IDE |
-| **Node.js** | 18+ | 构建工具 |
-| **ohpm** | 最新 | OpenHarmony 包管理器 |
+| **Node.js** | 18+（推荐 20.x） | 构建与测试（含 npm） |
+| **DevEco Studio** | 5.0+ | 编译 `samples/*.ets` ArkTS 示例、真机调试与堆快照 |
+| **OpenHarmony SDK** | API 12+ | DevEco Studio 内置，提供 `hdc` / NDK |
 | **Git** | 最新 | 版本控制 |
+
+> 当前源码与单元测试基于 TypeScript + Jest（Node 环境），本地开发入口是 npm；HAR 与 NAPI 交叉编译通过 `npm run build:har` 调用 DevEco Studio 内置 Hvigor，ohpm 仅用于后续三方库发布。
 
 ### 环境搭建步骤
 
@@ -71,19 +73,42 @@ git clone https://atomgit.com/dickeryang/oh-arsenal.git
 cd oh-arsenal
 
 # 2. 安装依赖
-ohpm install
+npm ci
 
-# 3. 运行测试
-ohpm run test
+# 3. 运行测试与质量检查
+npm test
+npm run lint
+npm run type-check
 
-# 4. 运行示例
-ohpm run sample:counter
+# 4. 构建输出（dist/）
+npm run build
+
+# 5. 构建 HAR 与 NAPI .so（需 DevEco Studio；产物在 dist/）
+npm run build:har
+
+# 5b. 构建 AGC 云测宿主包（未签名 HAP/APP，签名与送测见 harmony/README.md）
+npm run build:host
+
+# 6. 启动 Chrome DevTools 本地中继（另开终端，默认 ws://127.0.0.1:9229）
+npm run devtools:bridge
 ```
+
+### Chrome DevTools 扩展
+
+在 Chrome 打开 `chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选择 `chrome-extension/`，在 DevTools 中切换到 **OH-Arsenal** 面板并连接 `ws://127.0.0.1:9229`。详见 `chrome-extension/README.md`。
+
+### 真机 / 模拟器与堆快照
+
+`npm test` 不依赖设备；内存泄漏检测的真机验证需先准备在线设备：
+
+1. **真机**：OpenHarmony 5.0（API 12+）开启 USB 调试并连接，执行 `$DEVECO_SDK_HOME/default/openharmony/toolchains/hdc list targets` 确认非空
+2. **模拟器**：DevEco Studio → Device Manager 下载 API 12 模拟器镜像并启动，再用 `hdc list targets` 确认
+3. **堆快照**：DevEco Studio Profiler → Heap Snapshot，或 `hdc` 导出 rawheap 后使用 SDK `toolchains/rawheap_translator` 解析；Node 侧可用 `node --expose-gc` 验证 WeakRef/FinalizationRegistry 回收语义
 
 ### IDE 配置
 
-1. **导入项目**：File → Open → 选择 `oh-arsenal` 目录
-2. **配置 SDK**：File → Project Structure → 选择 OpenHarmony SDK
+1. **ArkTS 示例**：在 DevEco Studio 中打开 `samples/` 下的示例，配置 OpenHarmony SDK 后编译运行
+2. **SDK 配置**：File → Project Structure → 选择 OpenHarmony SDK
 3. **运行配置**：Edit Configurations → 添加 ArkTS 运行配置
 
 ### 调试技巧
@@ -149,13 +174,13 @@ git checkout -b docs/update-readme
 # ...
 
 # 运行测试
-ohpm run test
+npm test
 
-# 运行 lint
-ohpm run lint
+# 运行 lint 与类型检查
+npm run lint
+npm run type-check
 
-# 运行示例验证
-ohpm run sample:counter
+# 运行示例验证（ArkTS 示例需在 DevEco Studio 中编译）
 ```
 
 **开发原则**：

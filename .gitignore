@@ -42,6 +42,15 @@ temp/
 .hpm/
 build/
 out/
+harmony/.hvigor/
+harmony/build/
+harmony/oh_modules/
+harmony/har/.cxx/
+harmony/har/build/
+harmony/entry/build/
+harmony/entry/oh_modules/
+harmony/*/oh-package-lock.json5
+harmony/har/src/main/ets/oh-*/
 
 # 本地文档（仅本地保留，不提交）
 # progress/  - 开发进度跟踪快照

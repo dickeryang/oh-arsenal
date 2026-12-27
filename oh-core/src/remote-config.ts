@@ -1,4 +1,4 @@
-import type { ConfigObject, ConfigSource } from './config-types';
+import type { ConfigObject } from './config-types';
 import type {
   RemoteConfigStatus,
   RemoteConfigStatusEvent,
@@ -295,9 +295,7 @@ export class RemoteConfigProvider {
         lastError = error;
         if (attempt < maxAttempts - 1) {
           // 重试前日志（容错）
-          if (this.config.pollInterval > 0 || true) {
-            Logger.debug('core', `RemoteConfigProvider load attempt ${attempt + 1} failed, retrying...`);
-          }
+          Logger.debug('core', `RemoteConfigProvider load attempt ${attempt + 1} failed, retrying...`);
         }
       }
     }
