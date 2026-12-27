@@ -1,4 +1,4 @@
-import type { Provider, Scope, ContainerStats, InjectionConfig, ConditionalProvider, InjectContainerRef } from './types';
+import type { Provider, Scope, ContainerStats, InjectionConfig, ConditionalProvider, InjectContainerRef, ModuleLoader, DynamicModuleConfig } from './types';
 import { InjectError, InjectErrorCode } from './types';
 import { Logger } from '../../oh-core/src';
 
@@ -44,9 +44,13 @@ export class Container {
   private conditionalSelectedId: Map<string, string> = new Map();
   // 条件注册序号（诊断名称生成用）
   private conditionalCounter: number = 0;
+  // 动态模块加载配置（dynamicModule.loader 注入时启用；不配置时 registerDynamic 仍可注册但 resolveDynamic 抛错）
+  private dynamicModuleConfig?: DynamicModuleConfig;
+  // 动态模块 singleton Promise 缓存：key → 加载 Promise（并发共享创建；失败清除允许重试）
+  private dynamicInstances: Map<string, Promise<unknown>> = new Map();
   // profiler/onError 为可选注入（Required 仅约束布尔开关），保留 undefined 语义
   private config: Required<Pick<InjectionConfig, 'enableCircularDependencyDetection' | 'enableDebug'>> &
-    Pick<InjectionConfig, 'profiler' | 'onError'>;
+    Pick<InjectionConfig, 'profiler' | 'onError' | 'dynamicModule'>;
   private stats: ContainerStats = {
     providerCount: 0,
     instanceCount: 0,
@@ -61,7 +65,9 @@ export class Container {
       enableDebug: config.enableDebug ?? false,
       profiler: config.profiler,
       onError: config.onError,
+      dynamicModule: config.dynamicModule,
     };
+    this.dynamicModuleConfig = config.dynamicModule;
   }
   
   /**
@@ -266,6 +272,306 @@ export class Container {
     if (this.config.enableDebug) {
       Logger.debug('inject', `Registered lazy provider: ${key} (scope: ${scope})`);
     }
+  }
+
+  /**
+   * 注册动态模块 Provider（动态模块加载）
+   *
+   * 区别于 registerLazy 的静态异步工厂——动态模块的加载路径/版本/回退由
+   * ModuleLoader 抽象决定（运行时可替换模块实现，如热更新、远程模块、bundle 切换）。
+   *
+   * 实例在首次 resolveDynamic 时经 ModuleLoader.load(moduleId) 加载；
+   * singleton 作用域缓存 Promise（并发共享创建，失败自动清除允许重试）。
+   *
+   * 需 Container 构造时配置 dynamicModule.loader（未配置时 resolveDynamic 抛错）。
+   *
+   * @param key - Provider 的唯一标识符
+   * @param moduleIdOrFactory - 模块标识（字符串，传给 ModuleLoader.load）或工厂函数（() => Promise，兼容 registerLazy 语义）
+   * @param scope - 作用域，默认 'singleton'（动态模块通常单例——加载成本高）
+   * @param dependencies - 依赖的其他 Provider 名称列表
+   * @param options - 模块加载选项（ moduleId 为字符串时传给 ModuleLoader.load；moduleIdOrFactory 为工厂时忽略）
+   *
+   * @throws {InjectError} 当 key 已存在时
+   *
+   * @example
+   * ```typescript
+   * // 字符串 moduleId（经 ModuleLoader 加载）
+   * container.registerDynamic('analytics', '@oh-arsenal/analytics', 'singleton');
+   * // → ModuleLoader.load('@oh-arsenal/analytics', undefined)
+   *
+   * // 带模块选项（版本/回退路径）
+   * container.registerDynamic('ui-kit', 'ui-kit@2.0', 'singleton', [], { fallback: 'ui-kit@1.0' });
+   *
+   * // 工厂函数（兼容 registerLazy，但不经 ModuleLoader）
+   * container.registerDynamic('legacy', async () => (await import('./legacy')).default, 'singleton');
+   * ```
+   */
+  registerDynamic<T>(
+    key: string,
+    moduleIdOrFactory: string | (() => Promise<T>),
+    scope: Scope = 'singleton',
+    dependencies: string[] = [],
+    options?: Record<string, any>
+  ): void {
+    if (this.providers.has(key)) {
+      throw new InjectError(
+        `Provider already registered: ${key}`,
+        InjectErrorCode.PROVIDER_NOT_FOUND,
+        key
+      );
+    }
+
+    // 工厂函数模式：兼容 registerLazy 语义（不经 ModuleLoader，直接 await 工厂）
+    if (typeof moduleIdOrFactory === 'function') {
+      this.providers.set(key, {
+        factory: moduleIdOrFactory,
+        scope,
+        dependencies,
+        isAsync: true,
+        isDynamic: false, // 工厂模式不算动态模块（无 ModuleLoader 参与）
+      });
+    } else {
+      // 字符串 moduleId 模式：经 ModuleLoader.load 加载
+      this.providers.set(key, {
+        factory: () => this.loadDynamicModule(key, moduleIdOrFactory, options),
+        scope,
+        dependencies,
+        isAsync: true,
+        isDynamic: true,
+        moduleId: moduleIdOrFactory,
+        moduleOptions: options,
+      });
+    }
+
+    this.stats.providerCount++;
+
+    if (this.config.enableDebug) {
+      Logger.debug('inject', `Registered dynamic provider: ${key} (scope: ${scope}${typeof moduleIdOrFactory === 'string' ? `, moduleId: ${moduleIdOrFactory}` : ''})`);
+    }
+  }
+
+  /**
+   * 异步解析动态模块 Provider
+   *
+   * 动态模块（isDynamic）经 ModuleLoader.load 加载；工厂模式动态 Provider 直接 await 工厂。
+   * singleton 缓存 Promise：并发调用共享同一次加载，失败自动清除缓存（下次重试）。
+   *
+   * 与 resolveAsync 的区别：resolveDynamic 显式要求 dynamicModule.loader 已配置（动态模块必需），
+   * 未配置时抛明确错误（resolveAsync 对动态模块会走通用异步路径但 ModuleLoader 缺失会失败）。
+   *
+   * @param key - Provider 的唯一标识符
+   * @returns 加载的模块实例（Promise；含 default 导出时自动提取）
+   * @throws {InjectError} 当 Provider 未找到、loader 未配置、循环依赖或加载失败时
+   *
+   * @example
+   * ```typescript
+   * const analytics = await container.resolveDynamic<Analytics>('analytics');
+   * // 二次调用命中缓存（singleton Promise 缓存）
+   * const analytics2 = await container.resolveDynamic<Analytics>('analytics'); // 同一实例
+   * ```
+   */
+  async resolveDynamic<T>(key: string): Promise<T> {
+    const startTime = Date.now();
+    this.stats.resolveCount++;
+
+    // 检查 Provider 是否存在
+    const provider = this.providers.get(key);
+    if (!provider) {
+      throw new InjectError(
+        `Provider not found: ${key}`,
+        InjectErrorCode.PROVIDER_NOT_FOUND,
+        key
+      );
+    }
+
+    // 非动态/非异步 Provider 防御：resolveDynamic 仅服务动态模块与异步工厂
+    if (!provider.isAsync) {
+      throw new InjectError(
+        `Provider "${key}" is sync: use resolve() instead of resolveDynamic()`,
+        InjectErrorCode.FACTORY_ERROR,
+        key
+      );
+    }
+
+    // 动态模块（isDynamic）必需 ModuleLoader：未配置时抛明确错误
+    if (provider.isDynamic && !this.dynamicModuleConfig?.loader) {
+      throw new InjectError(
+        `Dynamic module "${key}" requires dynamicModule.loader in Container config: pass { dynamicModule: { loader } } to Container constructor`,
+        InjectErrorCode.FACTORY_ERROR,
+        key
+      );
+    }
+
+    // singleton：检查缓存 Promise（并发共享加载，避免重复加载）
+    if (provider.scope === 'singleton') {
+      const cachedPromise = this.dynamicInstances.get(key);
+      if (cachedPromise) {
+        this.cacheHits++;
+        this.updateCacheHitRate();
+
+        if (this.config.enableDebug) {
+          Logger.debug('inject', `Dynamic cache hit: ${key}`);
+        }
+
+        try {
+          return (await cachedPromise) as T;
+        } catch (error) {
+          // 缓存的 Promise 已失败但未被清除（极端竞态）：透传
+          throw error;
+        }
+      }
+    }
+
+    // 循环依赖检测（复用异步机制：动态模块加载期间重复解析同一 key）
+    if (this.config.enableCircularDependencyDetection && this.asyncPendingKeys.has(key)) {
+      throw new InjectError(
+        `Circular dependency detected (dynamic): ${key}`,
+        InjectErrorCode.CIRCULAR_DEPENDENCY,
+        key
+      );
+    }
+
+    this.asyncPendingKeys.add(key);
+
+    // 加载模块（带重试）：工厂模式直接 await 工厂；动态模块经 ModuleLoader + 重试
+    const loadWithRetry = async (): Promise<unknown> => {
+      const retryCount = this.dynamicModuleConfig?.retryCount ?? (provider.isDynamic ? 1 : 0);
+      let lastError: unknown;
+
+      for (let attempt = 0; attempt <= retryCount; attempt++) {
+        try {
+          const result = provider.isDynamic
+            ? await this.loadDynamicModule(key, provider.moduleId ?? key, provider.moduleOptions)
+            : await (provider.factory as () => Promise<unknown>)();
+          // 提取 default 导出（ModuleLoader 返回命名空间时自动取 default）
+          return this.extractDefault(result);
+        } catch (error) {
+          lastError = error;
+          if (attempt < retryCount && this.config.enableDebug) {
+            Logger.debug('inject', `Dynamic module load attempt ${attempt + 1} failed for "${key}", retrying...`);
+          }
+        }
+      }
+
+      // 所有重试失败：抛最后错误
+      throw lastError;
+    };
+
+    try {
+      // singleton：缓存 Promise（含失败状态，catch 后清除允许重试）
+      if (provider.scope === 'singleton') {
+        const tracked = loadWithRetry().catch((error: unknown) => {
+          // 失败清除缓存：下次 resolveDynamic 重试加载
+          if (this.dynamicInstances.get(key) === tracked) {
+            this.dynamicInstances.delete(key);
+          }
+          throw error;
+        });
+        this.dynamicInstances.set(key, tracked);
+
+        try {
+          const instance = await tracked;
+          this.stats.instanceCount++;
+
+          if (this.config.enableDebug) {
+            Logger.debug('inject', `Resolved dynamic module: ${key} (${Date.now() - startTime}ms)`);
+          }
+
+          return instance as T;
+        } catch (error) {
+          throw this.wrapDynamicError(key, error);
+        }
+      }
+
+      // transient：不缓存，每次加载新实例
+      try {
+        const instance = await loadWithRetry();
+
+        if (this.config.enableDebug) {
+          Logger.debug('inject', `Resolved dynamic module (transient): ${key} (${Date.now() - startTime}ms)`);
+        }
+
+        return instance as T;
+      } catch (error) {
+        throw this.wrapDynamicError(key, error);
+      }
+    } finally {
+      this.asyncPendingKeys.delete(key);
+      this.updateCacheHitRate();
+    }
+  }
+
+  /**
+   * 加载动态模块（内部方法，经 ModuleLoader）
+   *
+   * @param key - Provider 标识符（诊断用）
+   * @param moduleId - 模块标识（传给 ModuleLoader.load）
+   * @param options - 加载选项（传给 ModuleLoader.load）
+   * @returns 加载的模块实例（Promise）
+   */
+  private async loadDynamicModule(key: string, moduleId: string, options?: Record<string, any>): Promise<unknown> {
+    const loader = this.dynamicModuleConfig?.loader;
+    if (!loader) {
+      throw new InjectError(
+        `Dynamic module "${key}" requires dynamicModule.loader in Container config`,
+        InjectErrorCode.FACTORY_ERROR,
+        key
+      );
+    }
+
+    // 注意：不在此处包装 ModuleLoader 错误——抛原始错误保留类型，
+    // 由 wrapDynamicError 统一包装为 InjectError + onError 上报。
+    // 若在此处包装，wrapDynamicError 会因 error instanceof InjectError 直接透传跳过上报。
+    return await loader.load(moduleId, options);
+  }
+
+  /**
+   * 提取 default 导出（内部方法）
+   *
+   * ModuleLoader 返回模块命名空间（含 default）时自动提取 default；
+   * 直接返回实例时透传。null/undefined 透传（调用方判空）。
+   *
+   * @param result - ModuleLoader.load 或工厂的返回值
+   * @returns 提取 default 后的实例（或透传）
+   */
+  private extractDefault(result: unknown): unknown {
+    // null/undefined：透传（调用方判空）
+    if (result === null || result === undefined) return result;
+    // 含 default 属性的对象（模块命名空间）：提取 default
+    if (typeof result === 'object' && 'default' in (result as Record<string, unknown>)) {
+      const defaultExport = (result as Record<string, unknown>).default;
+      // default 为函数/对象时提取；default 为基本类型时透传原对象（避免误提取）
+      if (typeof defaultExport === 'function' || (typeof defaultExport === 'object' && defaultExport !== null)) {
+        return defaultExport;
+      }
+    }
+    // 其他：透传原结果
+    return result;
+  }
+
+  /**
+   * 包装动态模块错误（内部方法，复用工厂错误语义：透传 InjectError + onError 上报）
+   */
+  private wrapDynamicError(key: string, error: unknown): InjectError {
+    if (error instanceof InjectError) {
+      return error;
+    }
+    const dynamicError = new InjectError(
+      `Dynamic module resolve failed for "${key}": ${error instanceof Error ? error.message : String(error)}`,
+      InjectErrorCode.FACTORY_ERROR,
+      key
+    );
+    // 动态模块加载失败属非预期错误：注入 onError 时上报（容错：上报失败不影响抛出）
+    if (this.config.onError) {
+      try {
+        const reportError = error instanceof Error ? error : new Error(String(error));
+        (reportError as Error & { cause?: unknown }).cause = dynamicError;
+        this.config.onError(reportError, key);
+      } catch {
+        // 上报回调抛错：静默，不影响主流程
+      }
+    }
+    return dynamicError;
   }
 
   /**

@@ -79,7 +79,7 @@
 
 ---
 
-### v0.3.0（第 7-9 周）🔄 进行中
+### v0.3.0（第 7-9 周）✅ 已完成（2026-12-27）
 
 **目标**：高级特性与扩展性
 
@@ -90,28 +90,32 @@
   - [x] 状态持久化插件系统 —— PluginManager 6 阶段管道 + 5 内置插件（过滤/迁移/防抖/加密/压缩）+ Store persistor 委托
   - [x] 状态同步（跨标签页）—— SyncBridge 传输抽象 + SyncManager（回环抑制/序列去重）+ StorageEventBridge 内置浏览器桥 + Store sync 集成
 
-- [x] **高级依赖注入（部分）**
+- [x] **高级依赖注入（全部）**
   - [x] 懒加载支持—— registerLazy + resolveAsync（异步工厂 + singleton Promise 缓存 + preload 预热）
   - [x] 异步循环依赖检测—— 工厂栈直检 + pending-based 依赖图可达性（时序无关）
   - [x] 条件注入—— registerConditional（when 谓词环境感知 + priority 排序 + selectionId 身份校验 + 默认回退）
   - [x] 工厂模式增强—— factoryArgs 静态参数 + resolveWithArgs 动态覆盖 + cachePolicy 缓存策略 + decorateFactory 组合（memoize/validate/wrapErrors）
-  - [ ] 动态模块加载（待开始，依赖懒加载基础已就绪）
+  - [x] 动态模块加载—— registerDynamic + resolveDynamic（ModuleLoader 抽象 + singleton Promise 缓存 + 失败重试 + default 提取 + 工厂模式兼容）
 
-- [x] **高级事件总线（部分）**
+- [x] **高级事件总线（全部）**
   - [x] 事件回放（event replay）—— Channel 录制缓冲 + 新订阅者回放（filter/once 语义）
   - [x] 事件中间件—— publish 管道拦截/转换/短路（优先级排序 + 异步暂停）
   - [x] 事件持久化—— EventStore 接口 + InMemoryEventStore + Channel 委托（错误策略/跨重启恢复）
   - [x] 事件过滤链—— FilterChain 准入控制（优先级排序 + 拒绝短路 + 安全侧错误处理）
 
-**延期项（工具链/协议依赖）**：
+**延期项（工具链/协议依赖，转入 v0.4+）**：
 - [ ] C++ NAPI 加速引擎（依赖图/状态通知/事件调度）→ 需 OpenHarmony NAPI 交叉编译工具链
 - [ ] Chrome DevTools 扩展 → 需 Remote Debugging 协议设计
 
-**预期成果**：
-- 高级特性可用（状态历史/懒加载/事件回放/中间件已落地）
-- 扩展性提升
-- 开发者体验优化
-- C++ NAPI 加速落地（性能提升 10x 验证）
+**实际成果**：
+- 700 tests / 22 suites 全部通过（v0.3.0 新增 339：状态历史 36 + 懒加载/循环 16 + 回放/中间件 32 + 持久化插件/委托 79 + 条件注入/工厂 47 + 事件持久化/过滤链 48 + 状态同步 47 + 动态模块 18）
+- lint / type-check / build 全绿
+
+**预期成果对照**：
+- [x] 高级特性可用（状态历史/时间旅行/持久化插件/跨标签页同步/懒加载/条件注入/工厂增强/动态模块/事件回放/中间件/持久化/过滤链全部落地）
+- [x] 扩展性提升（ModuleLoader/SyncBridge/PluginManager/EventStore 四大抽象层，传输/存储/加载机制均可注入替换）
+- [x] 开发者体验优化（Profiler 测量基础 + Logger 分级 + ErrorBoundary 边界 + DevTools 面板 + 工厂组合工具）
+- ~~C++ NAPI 加速落地（性能提升 10x 验证）~~ → 工具链未就绪，转入 v0.4+（Profiler 已提供测量验证基础）
 
 ---
 
@@ -330,7 +334,7 @@
 |------|---------|---------|------|
 | v0.1.0 | 2026-12-25 | MVP 版本，四大核心模块（inject/state/bridge/persist） | ✅ 已发布 |
 | v0.2.0 | 2026-12-26 | 性能基准 Profiler + 错误边界/上报中心 + DevTools 面板 | ✅ 已发布 |
-| v0.3.0 | 2026-12-26 | 状态历史/时间旅行 + 事件回放/中间件 + 懒加载/异步循环检测 | 🔄 进行中（核心特性已落地） |
+| v0.3.0 | 2026-12-27 | 状态历史/时间旅行/持久化插件/跨标签页同步 + 事件回放/中间件/持久化/过滤链 + 懒加载/条件注入/工厂增强/动态模块加载 | ✅ 已发布 |
 | v0.4.0 | 计划中 | 企业特性与稳定性（多环境、A/B 测试、监控） | 🔜 计划中 |
 | v0.5.0 | 计划中 | 社区建设与生态完善（SIG 孵化、插件市场） | 🔜 计划中 |
 | v1.0.0 | 计划中 | 稳定版发布（API 冻结、LTS、100% 测试覆盖） | 🔜 计划中 |
@@ -346,7 +350,7 @@ gantt
     v0.1.0 MVP（四模块+文档+CI）     :done, v01, 2026-12-01, 2026-12-25
     v0.2.0 Profiler+错误中心+DevTools :done, v02, 2026-12-20, 2026-12-26
     section 计划中
-    v0.3.0 高级特性（历史/回放/中间件/懒加载） :active, v03, after v02, 14d
+    v0.3.0 高级特性（全部落地）       :done, v03, 2026-12-20, 2026-12-27
     v0.4.0 企业特性与稳定性          :v04, after v03, 14d
     v0.5.0 社区建设与生态完善        :v05, after v04, 14d
     v1.0.0 稳定版发布                :milestone, v10, after v05, 28d

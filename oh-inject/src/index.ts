@@ -38,6 +38,8 @@ export type {
   ContainerStats,
   ConditionalProvider,
   InjectContainerRef,
+  ModuleLoader,
+  DynamicModuleConfig,
 } from './types';
 
 // 导出错误类型

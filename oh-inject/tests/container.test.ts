@@ -1069,6 +1069,301 @@ describe('Container', () => {
       container.clear();
     });
   });
+
+  describe('动态模块加载（registerDynamic + resolveDynamic）', () => {
+    /** 模拟 ModuleLoader：按 moduleId 返回预设模块 */
+    function createMockLoader(modules: Record<string, any>, failIds?: string[]) {
+      const loadCalls: Array<{ moduleId: string; options?: Record<string, any> }> = [];
+      return {
+        loadCalls,
+        load: async (moduleId: string, options?: Record<string, any>) => {
+          loadCalls.push({ moduleId, options });
+          if (failIds?.includes(moduleId)) {
+            throw new Error(`load failed: ${moduleId}`);
+          }
+          const mod = modules[moduleId];
+          if (mod === undefined) throw new Error(`module not found: ${moduleId}`);
+          return mod;
+        },
+      };
+    }
+
+    it('should load dynamic module via ModuleLoader', async () => {
+      const loader = createMockLoader({ '@oh-arsenal/analytics': { track: () => 'tracked' } });
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('analytics', '@oh-arsenal/analytics', 'singleton');
+      const mod = await container.resolveDynamic('analytics');
+
+      expect(mod).toEqual({ track: expect.any(Function) });
+      expect(loader.loadCalls).toHaveLength(1);
+      expect(loader.loadCalls[0].moduleId).toBe('@oh-arsenal/analytics');
+
+      container.clear();
+    });
+
+    it('should cache singleton dynamic module (concurrent calls share load)', async () => {
+      const loader = createMockLoader({ '@pkg': { v: 1 } });
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('pkg', '@pkg', 'singleton');
+
+      // 并发解析：共享同一次加载
+      const [a, b, c] = await Promise.all([
+        container.resolveDynamic('pkg'),
+        container.resolveDynamic('pkg'),
+        container.resolveDynamic('pkg'),
+      ]);
+
+      expect(loader.loadCalls).toHaveLength(1); // 仅加载一次
+      expect(a).toBe(b); // 同一实例
+      expect(b).toBe(c);
+
+      container.clear();
+    });
+
+    it('should create new instance for transient dynamic module', async () => {
+      let loadCount = 0;
+      const loader = {
+        load: async () => { loadCount++; return { id: loadCount }; },
+      };
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('transient-pkg', '@pkg', 'transient');
+
+      const a = await container.resolveDynamic('transient-pkg');
+      const b = await container.resolveDynamic('transient-pkg');
+
+      expect(a).not.toBe(b); // transient：每次新实例
+      expect(loadCount).toBe(2);
+
+      container.clear();
+    });
+
+    it('should pass moduleOptions to ModuleLoader.load', async () => {
+      const loader = createMockLoader({ '@pkg': { v: 1 } });
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('pkg', '@pkg', 'singleton', [], { version: '2.0', fallback: '@pkg@1.0' });
+      await container.resolveDynamic('pkg');
+
+      expect(loader.loadCalls[0].options).toEqual({ version: '2.0', fallback: '@pkg@1.0' });
+
+      container.clear();
+    });
+
+    it('should throw when loader not configured', async () => {
+      const container = new Container(); // 无 dynamicModule 配置
+
+      container.registerDynamic('pkg', '@pkg', 'singleton');
+
+      await expect(container.resolveDynamic('pkg')).rejects.toThrow(InjectError);
+      try {
+        await container.resolveDynamic('pkg');
+      } catch (error) {
+        expect((error as InjectError).message).toContain('dynamicModule.loader');
+      }
+
+      container.clear();
+    });
+
+    it('should retry on load failure (retryCount)', async () => {
+      let attempts = 0;
+      const loader = {
+        load: async () => {
+          attempts++;
+          if (attempts < 3) throw new Error('transient failure');
+          return { ok: true };
+        },
+      };
+      const container = new Container({ dynamicModule: { loader, retryCount: 2 } });
+
+      container.registerDynamic('flaky', '@flaky', 'singleton');
+      const mod = await container.resolveDynamic('flaky');
+
+      expect(mod).toEqual({ ok: true });
+      expect(attempts).toBe(3); // 首次 + 2 次重试
+
+      container.clear();
+    });
+
+    it('should throw after all retries exhausted', async () => {
+      const loader = { load: async () => { throw new Error('always fails'); } };
+      const container = new Container({ dynamicModule: { loader, retryCount: 1 } });
+
+      container.registerDynamic('broken', '@broken', 'singleton');
+
+      await expect(container.resolveDynamic('broken')).rejects.toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should clear cache on failure (retry on next resolve)', async () => {
+      let attempts = 0;
+      const loader = {
+        load: async () => {
+          attempts++;
+          if (attempts === 1) throw new Error('first fails');
+          return { ok: true };
+        },
+      };
+      const container = new Container({ dynamicModule: { loader, retryCount: 0 } });
+
+      container.registerDynamic('retry-pkg', '@retry', 'singleton');
+
+      // 首次：失败
+      await expect(container.resolveDynamic('retry-pkg')).rejects.toThrow(InjectError);
+
+      // 二次：重试成功（失败缓存已清除）
+      const mod = await container.resolveDynamic('retry-pkg');
+      expect(mod).toEqual({ ok: true });
+      expect(attempts).toBe(2);
+
+      container.clear();
+    });
+
+    it('should extract default export from module namespace', async () => {
+      const loader = createMockLoader({
+        '@ns': { default: { isDefault: true }, named: 'x' },
+        '@plain': { isPlain: true },
+      });
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('ns-pkg', '@ns', 'singleton');
+      container.registerDynamic('plain-pkg', '@plain', 'singleton');
+
+      const nsMod = await container.resolveDynamic('ns-pkg');
+      const plainMod = await container.resolveDynamic('plain-pkg');
+
+      expect(nsMod).toEqual({ isDefault: true }); // default 提取
+      expect(plainMod).toEqual({ isPlain: true }); // 无 default：透传
+
+      container.clear();
+    });
+
+    it('should support factory function mode (no ModuleLoader)', async () => {
+      const container = new Container(); // 无 loader 配置
+
+      // 工厂模式：不经 ModuleLoader，直接 await 工厂
+      container.registerDynamic('factory-pkg', async () => ({ fromFactory: true }), 'singleton');
+      const mod = await container.resolveDynamic('factory-pkg');
+
+      expect(mod).toEqual({ fromFactory: true });
+
+      container.clear();
+    });
+
+    it('should throw for sync provider via resolveDynamic', async () => {
+      const container = new Container();
+
+      container.register('sync-pkg', () => 'sync-value', 'singleton');
+
+      await expect(container.resolveDynamic('sync-pkg')).rejects.toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should throw PROVIDER_NOT_FOUND for unknown key', async () => {
+      const loader = createMockLoader({});
+      const container = new Container({ dynamicModule: { loader } });
+
+      await expect(container.resolveDynamic('nonexistent')).rejects.toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should report load errors via onError', async () => {
+      const reported: Array<{ error: Error; key: string }> = [];
+      const loader = { load: async () => { throw new Error('load exploded'); } };
+      const container = new Container({
+        dynamicModule: { loader, retryCount: 0 },
+        onError: (error, key) => { reported.push({ error, key }); },
+      });
+
+      container.registerDynamic('err-pkg', '@err', 'singleton');
+
+      await expect(container.resolveDynamic('err-pkg')).rejects.toThrow(InjectError);
+
+      expect(reported).toHaveLength(1);
+      expect(reported[0].key).toBe('err-pkg');
+
+      container.clear();
+    });
+
+    it('should not report expected InjectError (PROVIDER_NOT_FOUND)', async () => {
+      const reported: string[] = [];
+      const loader = createMockLoader({});
+      const container = new Container({
+        dynamicModule: { loader },
+        onError: (_error, key) => { reported.push(key); },
+      });
+
+      await expect(container.resolveDynamic('nonexistent')).rejects.toThrow(InjectError);
+
+      expect(reported).toHaveLength(0); // 预期错误不上报
+
+      container.clear();
+    });
+
+    it('should throw on duplicate registerDynamic key', () => {
+      const loader = createMockLoader({});
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('dup', '@dup', 'singleton');
+
+      expect(() => container.registerDynamic('dup', '@dup', 'singleton')).toThrow(InjectError);
+
+      container.clear();
+    });
+
+    it('should count dynamic providers in stats.providerCount', async () => {
+      const loader = createMockLoader({ '@pkg': {} });
+      const container = new Container({ dynamicModule: { loader } });
+
+      const before = container.getStats().providerCount;
+      container.registerDynamic('pkg', '@pkg', 'singleton');
+      const after = container.getStats().providerCount;
+
+      expect(after).toBe(before + 1);
+
+      container.clear();
+    });
+
+    it('should handle null/undefined module result (passthrough)', async () => {
+      const loader = { load: async () => null };
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.registerDynamic('null-pkg', '@null', 'singleton');
+      const mod = await container.resolveDynamic('null-pkg');
+
+      expect(mod).toBeNull(); // null 透传（调用方判空）
+
+      container.clear();
+    });
+
+    it('should work with conditional + dynamic combination', async () => {
+      // 动态模块 + 条件注入：条件选择不同 moduleId
+      const loader = createMockLoader({
+        '@pkg-prod': { env: 'production' },
+        '@pkg-dev': { env: 'development' },
+      });
+      const container = new Container({ dynamicModule: { loader } });
+
+      container.register('env', () => 'production', 'singleton');
+      container.registerConditional('pkg',
+        (c) => c.resolve('env') === 'production',
+        () => loader.load('@pkg-prod'), 'singleton', [], 0);
+      container.registerConditional('pkg',
+        (c) => c.resolve('env') === 'development',
+        () => loader.load('@pkg-dev'), 'singleton', [], 1);
+
+      // 注：条件注入的工厂直接返回 loader.load 结果（不经 resolveDynamic 路径）
+      const mod = await container.resolveAsync('pkg');
+      expect(mod).toEqual({ env: 'production' });
+
+      container.clear();
+    });
+  });
 });
 
 /**

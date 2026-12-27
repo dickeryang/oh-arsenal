@@ -93,12 +93,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Store 集成：sync 配置（manager/broadcastLocal/applyStrategy）——本地变更微任务合并广播、远端变更 replace/merge 应用、订阅者通知、不推入历史
   - Node 测试辅助：createMemoryStorage/createMemoryEventTarget（StorageLike/EventTargetLike 内存实现 + triggerStorageEvent）
   - 自定义 bridge 示例文档（WebSocket/BroadcastChannel）
+- **oh-inject 动态模块加载（registerDynamic + resolveDynamic）**
+  - ModuleLoader 加载器抽象：load(moduleId, options)（动态 import/远程 fetch/bundle require/热更新注册表均可注入，不耦合具体 bundler）
+  - DynamicModuleConfig：loader（必填）+ retryCount（默认 1，失败重试）+ enabled
+  - Provider 扩展：isDynamic/moduleId/moduleOptions（区别于 registerLazy 静态异步工厂——加载路径运行时可替换）
+  - registerDynamic：字符串 moduleId（经 ModuleLoader）或工厂函数（兼容 registerLazy 语义）双模式
+  - resolveDynamic：singleton Promise 缓存（并发共享加载）+ 失败清除缓存重试 + default 导出自动提取 + 同步 Provider 防御 + loader 缺失明确报错
+  - onError 集成：加载失败统一经 wrapDynamicError 包装上报（ModuleLoader 原始错误保留类型，避免提前包装跳过上报）
+  - 循环依赖检测复用异步机制（asyncPendingKeys）
 
 #### Changed
-- API 文档：state.md 补充历史 API/状态同步、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载/条件注入/工厂增强、persist.md 补充插件系统
+- API 文档：state.md 补充历史 API/状态同步、bridge.md 补充回放/中间件/持久化/过滤链、inject.md 补充懒加载/条件注入/工厂增强/动态模块加载、persist.md 补充插件系统
 - SubscribeOptions 新增 `replay` 选项；ChannelConfig 新增 `replay`/`middleware`/`eventPersistence`/`filters` 配置
-- StoreDefinition 新增 `history`/`sync` 配置；Provider 新增 `isAsync`/`factoryArgs`/`cachePolicy` 标记
-- oh-state PersistConfig 新增 `delay`/`plugins`/`persistor` 字段；oh-persist PersistConfig 新增 `plugins` 字段
+- StoreDefinition 新增 `history`/`sync` 配置；Provider 新增 `isAsync`/`factoryArgs`/`cachePolicy`/`isDynamic`/`moduleId`/`moduleOptions` 标记
+- InjectionConfig 新增 `dynamicModule` 配置；oh-state PersistConfig 新增 `delay`/`plugins`/`persistor` 字段；oh-persist PersistConfig 新增 `plugins` 字段
 - BridgeErrorCode 新增 `PERSIST_FAILED` 枚举值
 - register/registerConditional 签名扩展（factoryArgs/cachePolicy 可选参数，向后兼容）
 
@@ -113,15 +121,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **oh-state 远端同步污染 undo 历史缺陷**（applyState 触发的 reactive 变更被 scheduleHistoryPush 推入历史 → 远端变更非本地用户操作；scheduleHistoryPush 增加 applyingRemote 检查）
 
 #### Metrics
-- Unit tests: **682 tests / 22 suites 全部通过**（新增状态同步 47：SyncManager 24 + StorageEventBridge 10 + Store 集成 13）
+- Unit tests: **700 tests / 22 suites 全部通过**（新增动态模块加载 18：加载/缓存/重试/default 提取/工厂模式/onError/条件组合）
 - lint / type-check 全绿
 
 #### Deferred（转入后续版本）
 - C++ NAPI 加速引擎 → 需 OpenHarmony NAPI 交叉编译工具链
 - Chrome DevTools 扩展 → 需 Remote Debugging 协议设计
-- 状态同步（跨标签页）
-- 动态模块加载 / 条件注入 / 工厂模式增强
-- 事件持久化 / 事件过滤链
 
 ---
 

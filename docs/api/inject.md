@@ -10,6 +10,7 @@
 - [懒加载（registerLazy + resolveAsync）](#懒加载registrlazy--resolveasync)
 - [条件注入（registerConditional）](#条件注入registerconditional)
 - [工厂模式增强（factoryArgs + cachePolicy + 组合）](#工厂模式增强factoryargs--cachepolicy--组合)
+- [动态模块加载（registerDynamic + resolveDynamic）](#动态模块加载registerdynamic--resolvedynamic)
 - [Provider](#provider)
 - [Scope](#scope)
 - [装饰器](#装饰器)
@@ -614,6 +615,156 @@ const composed = decorateFactory(
 - **validate 拒绝**：validator 返回 false 抛 TypeError，基础工厂不调用
 - **wrapErrors cause**：原错误保留为 cause 属性，便于错误链追溯
 - **Container 集成**：组合工厂可直接注册；singleton 缓存与组合工厂的记忆化可叠加（双缓存，各自独立）
+
+---
+
+## 动态模块加载（registerDynamic + resolveDynamic）
+
+### 概述
+
+`registerDynamic` 注册动态模块 Provider——区别于 `registerLazy` 的静态异步工厂，动态模块的加载路径/版本/回退由 `ModuleLoader` 抽象决定（运行时可替换模块实现：热更新、远程模块、bundle 切换）。
+
+实例在首次 `resolveDynamic` 时经 `ModuleLoader.load(moduleId)` 加载；singleton 作用域缓存 Promise（并发共享创建，失败自动清除允许重试）。
+
+需 Container 构造时配置 `dynamicModule.loader`（未配置时 `resolveDynamic` 抛错提示）。
+
+不配置时行为与 v0.2.x 完全一致（零开销）。
+
+### 启用动态模块加载
+
+```typescript
+import { Container } from '@oh-arsenal/inject';
+
+const container = new Container({
+  dynamicModule: {
+    loader: {
+      load: async (moduleId, options) => {
+        // 动态 import（bundler 环境）
+        const mod = await import(moduleId);
+        return mod.default ?? mod;
+      },
+    },
+    retryCount: 2,  // 加载失败重试次数（默认 1）
+    enabled: true,  // 是否启用（默认 true）
+  },
+});
+```
+
+**DynamicModuleConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `loader` | `ModuleLoader` | 必填 | 模块加载器（决定加载机制） |
+| `retryCount` | `number` | `1` | 加载失败重试次数（0 不重试；重试间无退避） |
+| `enabled` | `boolean` | `true` | 是否启用动态模块加载 |
+
+### ModuleLoader（加载器抽象）
+
+实现者负责按 `moduleId` 加载模块；Container 通过此接口委托加载，不耦合具体 bundler/运行时。
+
+```typescript
+interface ModuleLoader {
+  load(moduleId: string, options?: Record<string, any>): any | Promise<any>;
+}
+```
+
+**实现示例**：
+
+```typescript
+// 动态 import 加载器（bundler 环境）
+const importLoader: ModuleLoader = {
+  load: async (moduleId) => {
+    const mod = await import(moduleId);
+    return mod.default ?? mod;
+ },
+};
+
+// 远程 fetch 加载器（生产应沙箱化 eval）
+const remoteLoader: ModuleLoader = {
+  load: async (moduleId) => {
+    const res = await fetch(moduleId);
+    return eval(await res.text());
+  },
+};
+
+// WebSocket 推送加载器（热更新场景）
+const hotLoader: ModuleLoader = {
+  load: async (moduleId) => {
+    return hotModuleRegistry.get(moduleId); // 由 WS 推送更新的注册表
+  },
+};
+```
+
+### registerDynamic()
+
+注册动态模块 Provider。
+
+```typescript
+registerDynamic<T>(
+  key: string,
+  moduleIdOrFactory: string | (() => Promise<T>),
+  scope?: Scope,
+  dependencies?: string[],
+  options?: Record<string, any>
+): void
+```
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `key` | `string` | 必填 | Provider 唯一标识符 |
+| `moduleIdOrFactory` | `string \| (() => Promise<T>)` | 必填 | 模块标识（经 ModuleLoader）或工厂函数（兼容 registerLazy） |
+| `scope` | `Scope` | `'singleton'` | 作用域（动态模块通常单例——加载成本高） |
+| `dependencies` | `string[]` | `[]` | 依赖的其他 Provider |
+| `options` | `Record<string, any>` | — | 模块加载选项（版本/回退路径，传给 ModuleLoader.load） |
+
+**示例**：
+
+```typescript
+// 字符串 moduleId（经 ModuleLoader 加载）
+container.registerDynamic('analytics', '@oh-arsenal/analytics', 'singleton');
+// → ModuleLoader.load('@oh-arsenal/analytics', undefined)
+
+// 带模块选项（版本/回退路径）
+container.registerDynamic('ui-kit', 'ui-kit@2.0', 'singleton', [], { fallback: 'ui-kit@1.0' });
+
+// 工厂函数模式（兼容 registerLazy，不经 ModuleLoader）
+container.registerDynamic('legacy', async () => (await import('./legacy')).default, 'singleton');
+```
+
+### resolveDynamic()
+
+异步解析动态模块 Provider。
+
+```typescript
+resolveDynamic<T>(key: string): Promise<T>
+```
+
+**返回值**：加载的模块实例（Promise；含 default 导出时自动提取）
+
+**示例**：
+
+```typescript
+const analytics = await container.resolveDynamic<Analytics>('analytics');
+// 二次调用命中缓存（singleton Promise 缓存）
+const analytics2 = await container.resolveDynamic<Analytics>('analytics'); // 同一实例
+```
+
+**防御行为**：
+- 同步 Provider 用 `resolveDynamic`：抛错引导 `resolve()`
+- 动态模块未配置 loader：抛错提示 `dynamicModule.loader`
+- Provider 未找到：抛 PROVIDER_NOT_FOUND
+
+### 行为说明
+
+- **singleton Promise 缓存**：并发 resolveDynamic 共享同一次加载（createCount=1），返回同一实例
+- **失败重试**：`retryCount` 控制重试次数（默认 1）；重试间无退避延迟（同步重试）；指数退避由调用方在 resolveDynamic 外层实现
+- **失败清除缓存**：加载失败自动清除 Promise 缓存，下次 resolveDynamic 重试加载
+- **default 提取**：ModuleLoader 返回模块命名空间（含 default）时自动提取 default；直接返回实例时透传；null/undefined 透传（调用方判空）
+- **工厂模式兼容**：`moduleIdOrFactory` 为函数时不经 ModuleLoader，直接 await 工厂（兼容 registerLazy 语义，isDynamic=false）
+- **onError 集成**：动态模块加载失败经 onError 上报（预期 InjectError 如 PROVIDER_NOT_FOUND 不上报）；ModuleLoader 原始错误由 wrapDynamicError 统一包装 + 上报
+- **循环依赖检测**：复用异步机制（asyncPendingKeys）——动态模块加载期间重复解析同一 key 判环
+- **统计计数**：动态 Provider 计入 `stats.providerCount`
+- **条件注入组合**：动态模块可与条件注入组合（条件选择不同 moduleId 的工厂）
 
 ---
 

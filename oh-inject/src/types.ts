@@ -67,6 +67,87 @@ export interface Provider {
    * 不配置时沿用 scope 默认缓存语义（与 v0.2.x 一致）。
    */
   cachePolicy?: 'cache' | 'no-cache' | 'lazy-cache';
+
+  /**
+   * 是否为动态模块加载（动态模块加载增强）
+   *
+   * 由 registerDynamic 自动置 true；区别于 registerLazy 的静态异步工厂——
+   * 动态模块的加载路径/版本/回退由 ModuleLoader 抽象决定（运行时可替换模块实现）。
+   * 动态 Provider 必须用 resolveDynamic 解析（同步 resolve 与 resolveAsync 会抛明确错误）。
+   */
+  isDynamic?: boolean;
+
+  /**
+   * 模块标识（动态模块加载用；默认与 key 相同）
+   *
+   * ModuleLoader 按此标识加载模块（如包名、远程 URL、bundle 路径）。
+   */
+  moduleId?: string;
+
+  /**
+   * 模块加载选项（动态模块加载用；传给 ModuleLoader.load）
+   *
+   * 典型：版本约束、回退路径、加载超时。语义由 ModuleLoader 实现决定。
+   */
+  moduleOptions?: Record<string, any>;
+}
+
+/**
+ * 模块加载器接口（动态模块加载抽象）
+ *
+ * 实现者负责按 moduleId 加载模块（动态 import、远程 fetch、bundle require 等）。
+ * Container 通过此接口委托动态模块加载，不耦合具体 bundler/运行时。
+ *
+ * 实现要求：
+ * - load 返回模块实例（或含 default 导出的模块命名空间——Container 自动提取 default）
+ * - 加载失败抛错（Container 捕获后按重试策略处理）
+ * - 同一 moduleId 的并发 load 由实现决定（Container 用 Promise 缓存共享）
+ *
+ * @example 动态 import 加载器（bundler 环境）
+ *   load: async (moduleId, options) => {
+ *     const mod = await import(moduleId);
+ *     return mod.default ?? mod;
+ *   }
+ *
+ * @example 远程 fetch 加载器
+ *   load: async (moduleId) => {
+ *     const res = await fetch(moduleId);
+ *     return eval(await res.text()); // 生产应沙箱化
+ *   }
+ */
+export interface ModuleLoader {
+  /**
+   * 加载模块（按 moduleId）
+   *
+   * @param moduleId - 模块标识（包名/URL/路径）
+   * @param options - 加载选项（语义由实现决定）
+   * @returns 模块实例（含 default 导出时 Container 自动提取）
+   */
+  load(moduleId: string, options?: Record<string, any>): any | Promise<any>;
+}
+
+/**
+ * 动态模块加载配置（InjectionConfig 扩展）
+ */
+export interface DynamicModuleConfig {
+  /**
+   * 模块加载器（必填当启用动态模块加载）
+   *
+   * 决定模块加载机制：动态 import / 远程 fetch / bundle require。
+   */
+  loader: ModuleLoader;
+
+  /**
+   * 加载失败重试次数（默认 1；0 表示不重试）
+   *
+   * 重试间无退避延迟（同步重试）；指数退避由调用方在 resolveDynamic 外层实现。
+   */
+  retryCount?: number;
+
+  /**
+   * 是否启用动态模块加载（默认 true；禁用时 resolveDynamic 抛错）
+   */
+  enabled?: boolean;
 }
 
 /**
@@ -108,6 +189,30 @@ export interface InjectionConfig {
    * 不注入时仅抛错（与 v0.1.x 一致）。InjectError（未找到/循环依赖）属预期错误不上报。
    */
   onError?: (error: Error, key: string) => void;
+
+  /**
+   * 动态模块加载配置（可选，动态模块加载增强）
+   *
+   * 配置后 Container 启用 registerDynamic/resolveDynamic：
+   * 动态模块按 moduleId 经 ModuleLoader 加载（运行时可替换模块实现），
+   * singleton Promise 缓存 + 失败重试 + 并发共享创建。
+   *
+   * 不配置时行为与 v0.2.x 完全一致（零开销；registerDynamic 注册仍可用，
+   * 但 resolveDynamic 会抛错提示未配置 loader）。
+   *
+   * @example
+   * ```typescript
+   * const container = new Container({
+   *   dynamicModule: {
+   *     loader: { load: async (id) => (await import(id)).default },
+   *     retryCount: 2,
+   *   },
+   * });
+   * container.registerDynamic('analytics', () => import('./analytics'), 'singleton');
+   * const mod = await container.resolveDynamic('analytics');
+   * ```
+   */
+  dynamicModule?: DynamicModuleConfig;
 }
 
 /**
