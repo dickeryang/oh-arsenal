@@ -1,0 +1,46 @@
+CHANGELOG.md
+  h_4459119a07b1c2 41-69,72-74,77-78,83-87,90,92
+ROADMAP.md
+  h_4459119a07b1c2 122,127,130-131,133,139,141-142,144-154
+docs/api/core.md
+  h_4459119a07b1c2 16-18,951-1250
+docs/api/persist.md
+  h_4459119a07b1c2 11,528-597
+oh-core/src/abtest-types.ts
+  h_4459119a07b1c2 1-289
+oh-core/src/abtest.ts
+  h_4459119a07b1c2 1-878
+oh-core/src/index.ts
+  h_4459119a07b1c2 47-91
+oh-core/src/remote-config-types.ts
+  h_4459119a07b1c2 1-120
+oh-core/src/remote-config.ts
+  h_4459119a07b1c2 1-448
+oh-core/src/security-audit-types.ts
+  h_4459119a07b1c2 1-279
+oh-core/src/security-auditor.ts
+  h_4459119a07b1c2 1-694
+oh-core/tests/abtest.test.ts
+  h_4459119a07b1c2 1-922
+oh-core/tests/remote-config.test.ts
+  h_4459119a07b1c2 1-563
+oh-core/tests/security-auditor.test.ts
+  h_4459119a07b1c2 1-720
+oh-persist/src/index.ts
+  h_4459119a07b1c2 64-71
+oh-persist/src/sensitive-data-plugin.ts
+  h_4459119a07b1c2 1-416
+oh-persist/tests/sensitive-data-plugin.test.ts
+  h_4459119a07b1c2 1-443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c8c87738ea523dcf061874f3029451f660dbceb",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
