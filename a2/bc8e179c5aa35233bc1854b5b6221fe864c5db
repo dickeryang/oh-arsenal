@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_4459119a07b1c2 96-103,106,108-109,124
+ROADMAP.md
+  h_4459119a07b1c2 82,93,98,100,106,110-118,337,353
+docs/api/inject.md
+  h_4459119a07b1c2 13,621-770
+oh-inject/src/container.ts
+  h_4459119a07b1c2 1,47-50,53,68,70,277-576
+oh-inject/src/index.ts
+  h_4459119a07b1c2 41-42
+oh-inject/src/types.ts
+  h_4459119a07b1c2 70-150,192-215
+oh-inject/tests/container.test.ts
+  h_4459119a07b1c2 1072-1366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a2bc8e179c5aa35233bc1854b5b6221fe864c5db",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
