@@ -1,0 +1,44 @@
+CHANGELOG.md
+  h_4459119a07b1c2 8-45,67,224,226,229-236,239-241
+ROADMAP.md
+  h_4459119a07b1c2 122,126-131,139-142,145,147
+docs/api/core.md
+  h_4459119a07b1c2 13-14,568-787
+docs/api/state.md
+  h_4459119a07b1c2 13,51-55,66-70,670-784
+oh-core/src/config-center.ts
+  h_4459119a07b1c2 1-533
+oh-core/src/config-types.ts
+  h_4459119a07b1c2 1-164
+oh-core/src/feature-flag-types.ts
+  h_4459119a07b1c2 1-170
+oh-core/src/feature-flag.ts
+  h_4459119a07b1c2 1-534
+oh-core/src/index.ts
+  h_4459119a07b1c2 38-65
+oh-core/tests/config-center.test.ts
+  h_4459119a07b1c2 1-522
+oh-core/tests/feature-flag.test.ts
+  h_4459119a07b1c2 1-776
+oh-persist/src/persistor.ts
+  h_4459119a07b1c2 6,15-17,50,553-554,556,570-571,573
+oh-persist/src/types.ts
+  h_4459119a07b1c2 22-34,97-115
+oh-state/src/index.ts
+  h_4459119a07b1c2 46
+oh-state/src/types.ts
+  h_4459119a07b1c2 205-248,313-325
+oh-state/tests/state-encryption.test.ts
+  h_4459119a07b1c2 1-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f83c2985460143219782f7e4983c866c71664b6f",
+  "prompts": {},
+  "humans": {
+    "h_4459119a07b1c2": {
+      "author": "行者 <dickeryang@foxmail.com>"
+    }
+  }
+}
