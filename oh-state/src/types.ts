@@ -203,6 +203,50 @@ export interface PersistConfig {
   delay?: number;
 
   /**
+   * 是否加密持久化数据（状态加密）
+   * @default false
+   *
+   * 启用后持久化数据经 cipher 加密存储（防明文落盘）；load 时自动解密还原。
+   * 需配合 encryptionKey；cipher 可注入真实算法（默认 base64 混淆，非真加密）。
+   *
+   * 依赖 persistor 工厂注入真实存储 + 加密管道（内置简化路径仅日志，加密无意义）。
+   *
+   * @example
+   * ```typescript
+   * persist: {
+   *   adapter: 'preferences',
+   *   key: 'user_store',
+   *   encrypt: true,
+   *   encryptionKey: 'my-secret-key',
+   *   cipher: myAesCipher,  // 可选：注入真实 AES（默认 base64）
+   *   persistor: (cfg) => createPersistor(cfg),  // 工厂透传 encrypt/cipher
+   * }
+   * ```
+   */
+  encrypt?: boolean;
+
+  /**
+   * 加密密钥（encrypt=true 时必填）
+   */
+  encryptionKey?: string;
+
+  /**
+   * 加密 cipher（可选，结构等价于 oh-persist 的 PersistCipher/StateCipher）
+   *
+   * 注入后加密使用此 cipher（而非默认 base64 混淆）；生产环境注入真实 AES/SM4。
+   * 鸭子类型避免 oh-state 直接依赖 oh-persist（结构一致可互换）。
+   *
+   * @example
+   * ```typescript
+   * const aesCipher: StateCipherShape = {
+   *   encrypt: async (data, key) => myAesEncrypt(data, key),
+   *   decrypt: async (data, key) => myAesDecrypt(data, key),
+   * };
+   * ```
+   */
+  cipher?: StateCipherShape;
+
+  /**
    * 持久化插件列表（鸭子类型，避免循环依赖 oh-persist 具体类）
    *
    * 配置后 Store 的 persist/load 委托给插件化 Persistor 执行
@@ -264,6 +308,19 @@ export interface PersistorLike {
   load<T>(): Promise<T | null>;
   clear(): Promise<void>;
   getPluginManager?(): unknown;
+}
+
+/**
+ * 加密 cipher 形状（结构类型，避免 types.ts 依赖 oh-persist 造成跨包耦合）
+ *
+ * oh-persist 的 StateCipher/PersistCipher 满足此结构（结构一致可互换）；
+ * Store 经 persistor 工厂透传给真实 Persistor 消费。
+ */
+export interface StateCipherShape {
+  /** 加密（输入序列化数据，输出加密数据） */
+  encrypt: (data: string | Uint8Array, key: string) => string | Uint8Array | Promise<string | Uint8Array>;
+  /** 解密（输入加密数据，输出原始序列化数据） */
+  decrypt: (data: string | Uint8Array, key: string) => string | Uint8Array | Promise<string | Uint8Array>;
 }
 
 /**

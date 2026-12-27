@@ -10,6 +10,8 @@
 - [Logger](#logger)
 - [Profiler](#profiler)
 - [ReporterCenter](#reportercenter)
+- [ConfigCenter（多环境配置）](#configcenter多环境配置)
+- [FeatureFlagCenter（功能开关）](#featureflagcenter功能开关)
 - [类型定义](#类型定义)
 - [错误处理](#错误处理)
 - [完整示例](#完整示例)
@@ -560,6 +562,226 @@ const boundary = createErrorBoundary({
 boundary.guard(() => container.resolve('db'), { operation: 'resolve:db' });
 // 错误自动经 ReporterCenter 分发到所有注册的 reporter
 ```
+
+---
+
+## ConfigCenter（多环境配置）
+
+### 概述
+
+多环境配置管理：环境感知（dev/staging/prod）+ 分层合并 + 变更订阅 + 远程 Provider 抽象。配置源可注入（静态对象/远程 API/文件），不耦合具体配置后端。
+
+### 构造与配置
+
+```typescript
+import { ConfigCenter, createConfigCenter } from '@oh-arsenal/core';
+
+const config = new ConfigCenter({
+  environment: 'production',       // 当前环境（默认 'development'）
+  base: { apiTimeout: 5000 },      // 基础配置（最低优先级）
+  layers: {
+    default: { apiUrl: '/api', debug: false },
+    development: { apiUrl: 'http://dev.api', debug: true },
+    production: { apiUrl: 'https://api.example.com', apiTimeout: 10000 },
+  },
+  remote: myRemoteSource,          // 可选：远程配置源（最高优先级）
+  enableWatch: true,                // 远程推送订阅（默认 true）
+  validateEnvironment: (env) => ['development', 'staging', 'production'].includes(env),
+});
+```
+
+**ConfigCenterConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `environment` | `EnvironmentName` | `'development'` | 当前环境（决定合并优先层） |
+| `base` | `ConfigObject` | `{}` | 基础配置（最低优先级） |
+| `layers` | `Record<string, ConfigObject>` | `{}` | 分层配置（按环境组织） |
+| `remote` | `ConfigSource` | — | 远程配置源（最高优先级） |
+| `enableWatch` | `boolean` | `true` | 远程推送订阅开关 |
+| `validateEnvironment` | `(env) => boolean` | — | 环境名称校验（false 抛错） |
+
+### 合并优先级
+
+低→高：`base` → `default 层` → **当前环境层**（仅合并当前环境相关层——其他环境层不参与，防泄漏）。`remote` 最高（覆盖 layers）。
+
+嵌套对象深合并；数组与基本类型浅替换（高优先级覆盖）。
+
+### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `get<T>(key, defaultValue?)` | 读取配置值（点路径支持嵌套键如 `'api.url'`） |
+| `section(key?)` | 读取整段配置（深拷贝副本；不传返回完整配置） |
+| `has(key)` | 检查键是否存在 |
+| `getEnvironment()` | 获取当前环境名称 |
+| `setEnvironment(env)` | 切换环境（重新合并 + 通知订阅者） |
+| `setRemoteSource(source \| null)` | 设置/替换远程源（自动加载快照 + 订阅 watch） |
+| `refresh()` | 手动刷新（重新合并 layers + remote 快照） |
+| `onChange(listener)` | 订阅配置变更（返回取消函数） |
+| `getStats()` | 统计信息（environment/keyCount/subscriberCount/remoteEnabled/changeCount） |
+| `dispose()` | 销毁（清理远程订阅 + 订阅者） |
+
+**示例**：
+
+```typescript
+config.get('apiUrl');              // 'https://api.example.com'（点路径顶层键）
+config.get('api.timeout');         // 嵌套键（点路径）
+config.get('missing', 42);         // 默认值
+config.has('apiUrl');             // true
+config.section('api');             // api 段深拷贝副本
+config.setEnvironment('development'); // 环境切换
+config.onChange((e) => console.log(e.key, e.newValue)); // 变更订阅
+```
+
+### ConfigSource（远程源抽象）
+
+```typescript
+interface ConfigSource {
+  load(): ConfigObject | Promise<ConfigObject>;              // 加载配置快照
+  watch?(callback: (config) => void): () => void;             // 订阅变更（可选）
+  name?: string;                                             // 源名称（诊断）
+}
+```
+
+**远程源示例**：
+
+```typescript
+// HTTP 拉取 + 轮询
+const httpSource: ConfigSource = {
+  load: async () => (await fetch('/config.json')).json(),
+  watch: (cb) => {
+    const timer = setInterval(async () => cb(await (await fetch('/config.json')).json()), 30000);
+    return () => clearInterval(timer);
+ },
+  name: 'http-config',
+};
+
+await config.setRemoteSource(httpSource);
+```
+
+### 变更事件
+
+```typescript
+interface ConfigChangeEvent {
+  key: string;                    // 变更键路径（点分隔；整体替换为 '*'）
+  oldValue: ConfigValue | undefined;
+  newValue: ConfigValue;
+  source: 'layer' | 'remote' | 'manual' | 'init';
+  timestamp: number;
+}
+```
+
+### 行为说明
+
+- **环境隔离**：仅合并当前环境层（其他环境层保留但不参与——development 的 debug:true 不泄漏到 production）
+- **未识别环境回退**：environment 未定义层时回退 default 层
+- **远程最高优先级**：remote 覆盖 layers/base（远程下发配置生效）
+- **异步远程源**：构造时异步 load 后台合并（不阻塞）；`setRemoteSource` await 加载完成后合并
+- **diff 通知**：变更事件携带 diff 键（点路径）与新旧值；无实际变更不通知
+- **订阅者容错**：单个订阅者抛错不影响其他订阅者
+- **dispose 幂等**：二次 dispose 静默；dispose 后操作透传
+
+---
+
+## FeatureFlagCenter（功能开关）
+
+### 概述
+
+功能开关（Feature Flag）管理：开关定义 + 规则评估 + 百分比灰度 + 条件组合。与 ConfigCenter 协同（开关值可远程下发），也可独立使用。
+
+### 构造与配置
+
+```typescript
+import { FeatureFlagCenter, createFeatureFlagCenter } from '@oh-arsenal/core';
+
+const flags = new FeatureFlagCenter({
+  flags: [
+    // 百分比灰度：20% 用户启用新仪表盘
+    { key: 'new-dashboard', defaultValue: false, rules: [{ conditions: [{ type: 'percent', percentage: 20 }], value: true }] },
+    // 环境隔离：仅 production 启用遥测
+    { key: 'telemetry', defaultValue: false, rules: [{ conditions: [{ type: 'environment', values: ['production'] }], value: true }] },
+    // 属性匹配：acme 租户启用高级功能
+    { key: 'advanced', defaultValue: false, rules: [{ conditions: [{ type: 'attribute', key: 'tenant', operator: 'eq', value: 'acme' }], value: true }] },
+  ],
+  defaultContext: { environment: 'production' },  // 默认上下文
+  enableCache: false,                              // 评估缓存（默认 false）
+  hashFn: myConsistentHash,                        // 自定义哈希（跨实例灰度一致）
+});
+```
+
+### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `defineFlag(definition)` | 注册/更新开关定义（同 key 覆盖 + 缓存清除） |
+| `removeFlag(key)` | 移除开关定义 |
+| `getFlag(key)` | 获取开关定义（只读副本） |
+| `hasFlag(key)` / `listFlags()` / `listFlagsByTag(tag)` | 开关查询 |
+| `isEnabled(key, context?)` | 评估开关状态（布尔快捷） |
+| `evaluate(key, context?)` | 评估详情（matchedRule/duration/timestamp） |
+| `evaluateBatch(keys, context?)` | 批量评估（容错跳过未注册） |
+| `getStats()` | 统计（flagCount/evaluationCount/cacheHitCount/enabledFlagCount） |
+| `clearCache()` | 清除评估缓存 |
+| `dispose()` | 销毁 |
+
+### FlagCondition（条件类型）
+
+| 类型 | 说明 |
+|------|------|
+| `{ type: 'environment', values: string[] }` | 环境名称匹配（context.environment 在 values 中） |
+| `{ type: 'attribute', key, operator, value }` | 属性匹配（eq/neq/in/gt/lt；context.attributes[key]） |
+| `{ type: 'percent', percentage, hashKey? }` | 百分比灰度（userId 哈希取模 < percentage） |
+| `{ type: 'custom', predicate }` | 自定义谓词（抛错视为不匹配） |
+
+### FlagRule（规则与组合）
+
+```typescript
+interface FlagRule {
+  conditions: FlagCondition[];           // 条件列表（空数组恒匹配）
+  combinator?: 'all' | 'any' | 'none';   // 组合方式（默认 'all'）
+  value?: boolean;                       // 匹配时生效值（不指定用 defaultValue）
+  name?: string;                         // 规则名称（诊断）
+}
+```
+
+**组合方式**：`all`（AND）/ `any`（OR）/ `none`（NAND——全部不匹配才启用）。
+
+**评估顺序**：规则列表按注册顺序评估，首个匹配规则的 `value` 生效（短路）；无规则匹配用 `defaultValue`。
+
+### 百分比灰度
+
+```typescript
+// 20% 用户启用（userId 哈希稳定分组）
+{ key: 'rollout', defaultValue: false, rules: [{ conditions: [{ type: 'percent', percentage: 20 }], value: true }] }
+
+flags.isEnabled('rollout', { userId: 'user-123' }); // 同 userId 多次评估结果一致（FNV-1a 哈希稳定）
+```
+
+- 哈希源：`hashKey` 指定时用 `${hashKey}:${userId}`，否则 userId；无 userId 用随机哈希（不稳定）
+- `percentage: 0` 恒不匹配；`100` 恒匹配
+- 自定义 `hashFn` 保证跨实例灰度分组一致（如 murmurhash）
+
+### 评估上下文
+
+```typescript
+interface FlagContext {
+  environment?: string;                    // 环境（environment 条件用）
+  userId?: string;                        // 用户标识（percent 灰度哈希源）
+  attributes?: Record<string, string | number | boolean>; // 属性（attribute 条件用）
+  [key: string]: unknown;                 // 自定义扩展
+}
+```
+
+### 行为说明
+
+- **规则短路**：首个匹配规则生效（后续规则不评估）
+- **禁用开关**：`enabled: false` 恒返回 defaultValue（跳过规则评估）
+- **条件容错**：custom 谓词抛错视为不匹配（不阻断规则评估）
+- **缓存**：`enableCache` 时同 context 同开关结果缓存（TTL）；defineFlag/removeFlag 自动清除对应缓存
+- **defaultContext**：未传 context 时用 defaultContext；显式 context 覆盖
+- **未注册抛错**：`evaluate` 未注册 key 抛错（明确引导 defineFlag）；`evaluateBatch` 容错跳过
+- **哈希稳定**：FNV-1a 32 位纯函数（同输入同输出）；自定义 hashFn 可替换
 
 ---
 

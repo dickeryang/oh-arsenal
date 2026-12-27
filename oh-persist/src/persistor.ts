@@ -3,6 +3,7 @@ import { PersistError, PersistErrorCode } from './types';
 import { createSerializer } from './serializer';
 import { createAdapter } from './adapter';
 import { PluginManager } from './plugin-manager';
+import { base64Cipher } from './builtin-plugins';
 import { Logger } from '../../oh-core/src';
 
 /**
@@ -11,9 +12,9 @@ import { Logger } from '../../oh-core/src';
  * 负责状态持久化、加载、版本迁移和策略管理
  */
 export class Persistor {
-  // profiler/onError/plugins 为可选注入（Required 仅约束原有配置字段），保留 undefined 语义
-  private config: Required<Omit<PersistConfig, 'profiler' | 'onError' | 'plugins'>> &
-    Pick<PersistConfig, 'profiler' | 'onError' | 'plugins'>;
+  // profiler/onError/plugins/cipher 为可选注入（Required 仅约束原有配置字段），保留 undefined 语义
+  private config: Required<Omit<PersistConfig, 'profiler' | 'onError' | 'plugins' | 'cipher'>> &
+    Pick<PersistConfig, 'profiler' | 'onError' | 'plugins' | 'cipher'>;
   private adapter: PersistAdapter;
   private serializer: Serializer;
   private timer?: ReturnType<typeof setTimeout>;
@@ -46,6 +47,7 @@ export class Persistor {
       delay: config.delay ?? 500,
       encrypt: config.encrypt ?? false,
       encryptionKey: config.encryptionKey ?? '',
+      cipher: config.cipher,
       compress: config.compress ?? false,
       profiler: config.profiler,
       onError: config.onError,
@@ -548,11 +550,10 @@ export class Persistor {
    * 加密数据
    */
   private async encrypt(data: string | Uint8Array): Promise<string | Uint8Array> {
-    // 简化实现：使用 base64 编码
-    // 实际实现应该使用 AES 或其他加密算法
+    // cipher 注入：config.cipher 优先（真实 AES/SM4 等），否则默认 base64Cipher（防肉眼读取，非真加密）
+    const cipher = this.config.cipher ?? base64Cipher;
     try {
-      const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
-      return btoa(str);
+      return await cipher.encrypt(data, this.config.encryptionKey ?? '');
     } catch (error) {
       throw new PersistError(
         `Encryption failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -566,11 +567,10 @@ export class Persistor {
    * 解密数据
    */
   private async decrypt(data: string | Uint8Array): Promise<string | Uint8Array> {
-    // 简化实现：使用 base64 解码
-    // 实际实现应该使用 AES 或其他解密算法
+    // cipher 注入：config.cipher 优先（与 encrypt 对称），否则默认 base64Cipher
+    const cipher = this.config.cipher ?? base64Cipher;
     try {
-      const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
-      return atob(str);
+      return await cipher.decrypt(data, this.config.encryptionKey ?? '');
     } catch (error) {
       throw new PersistError(
         `Decryption failed: ${error instanceof Error ? error.message : String(error)}`,

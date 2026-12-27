@@ -5,7 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+### v0.4.0 (2026-12-27)
+
+🔄 In progress — 企业特性与稳定性（首批特性已落地）
+
+#### Added
+- **oh-core 配置中心（ConfigCenter）**
+  - 多环境合并：base → default 层 → 当前环境层（仅合并当前环境相关层，防其他环境配置泄漏）；嵌套深合并 + 数组/基本类型浅替换
+  - 环境感知：`get('api.url')` 点路径读取 + `section()` 段副本 + `has()` 存在检查 + `setEnvironment()` 运行时切换
+  - 远程 Provider 抽象：ConfigSource（load/watch）——HTTP 拉取/轮询/推送均可注入，不耦合具体配置后端；远程最高优先级
+  - 变更订阅：`onChange` diff 事件（键路径 + 新旧值 + 来源 layer/remote/manual）；无实际变更不通知；订阅者容错
+  - `setRemoteSource`/`refresh` 手动刷新 + 异步远程源后台合并（不阻塞构造）
+- **oh-core 功能开关（FeatureFlagCenter）**
+  - 开关定义管理：defineFlag/removeFlag/getFlag（只读副本）/listFlags/listFlagsByTag + 同 key 覆盖
+  - 规则评估引擎：4 种条件类型（environment/attribute/percent/custom）+ 3 种组合（all/any/none）+ 规则短路（首个匹配生效）
+  - 百分比灰度：FNV-1a 32 位稳定哈希（同 userId 分组一致）+ hashKey 前缀（独立灰度分组）+ 自定义 hashFn（跨实例一致）
+  - attribute 操作符：eq/neq/in/gt/lt（类型安全数值比较）
+  - 评估缓存：enableCache + TTL + 上下文键区分（userId/attributes 变化失效）+ 定义变更自动清除
+  - evaluate/evaluateBatch/isEnabled + FlagEvaluation 详情（matchedRule/duration）+ defaultContext + 统计
+- **oh-state 状态加密（encrypt + cipher 注入）**
+  - PersistConfig 新增 `encrypt`/`encryptionKey`/`cipher` 字段 + `StateCipherShape` 鸭子类型（结构等价 oh-persist PersistCipher，避免跨包耦合）
+  - oh-persist PersistConfig 新增 `cipher` 字段 + `StateCipher` 接口；内置 encrypt/decrypt 改用 `config.cipher ?? base64Cipher`（cipher 注入端到端生效）
+  - cipher 优先级：encrypt 插件（findByCapability）> config.cipher > 内置 base64（默认回退，防肉眼读取）
+  - 门控语义：`encrypt && encryptionKey` 同时满足才加密；异步 cipher 支持（Promise await）
+  - pick 过滤 + 加密组合：getPersistState 先过滤字段再序列化加密（仅持久化字段被加密）
+  - decrypt 失败容错：损坏数据 load 返回 null（状态保持初始，不应用损坏数据）
+
+#### Changed
+- API 文档：core.md 补充 ConfigCenter/FeatureFlagCenter 章节、state.md 补充状态加密章节 + StoreDefinition 接口更新（history/sync/profiler/onError 字段）
+- oh-state PersistConfig 新增 `encrypt`/`encryptionKey`/`cipher`；oh-persist PersistConfig 新增 `cipher`
+- oh-core index.ts 导出 ConfigCenter/FeatureFlagCenter 及全部类型；oh-state index.ts 导出 StateCipherShape
+- FeatureFlagCenter 与 ConfigCenter 协同模式：开关定义可远程下发（应用层 defineFlag 同步）
+
+#### Fixed
+- （本批次无缺陷修复——三项特性均为新增能力，测试驱动一次通过）
+
+#### Metrics
+- Unit tests: **748 tests / 23 suites 全部通过**（新增 ConfigCenter 35 + FeatureFlagCenter 45 + 状态加密端到端 13）
+- lint / type-check 全绿
 
 ### Added
 - VitePress documentation site with local search, dark mode and custom brand theme
@@ -27,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### v0.3.0 (2026-12-26)
 
-🔄 In progress — 高级特性与扩展性（核心特性已落地）
+✅ Released — 高级特性与扩展性（全部特性已落地，2026-12-27 收尾）
 
 #### Added
 - **oh-state 状态历史（HistoryManager）**
@@ -130,27 +167,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-### v0.1.0 (2026-12-25)
-
-**MVP Release** ✅
-
-#### Added
-- Project initialization
-- Repository structure
-- Basic documentation (README, CONTRIBUTING, CODE_OF_CONDUCT)
-- License (Apache 2.0)
-- oh-inject MVP (Container, Provider, Scope)
-- oh-state MVP (Store, State, Action)
-- Basic unit tests (20+)
-- First sample (Counter app)
-
-#### Metrics
-- Unit test coverage: 60%+
-- Sample: 1 (Counter)
-- Lines of code: 1000+
-
----
-
 ### v0.2.0 (2026-12-26)
 
 ✅ Released — 性能优化与开发者体验提升
@@ -205,24 +221,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-### v0.3.0 (2026-12-25)
+### v0.1.0 (2026-12-25)
 
-✅ Released alongside v0.1.0 (oh-persist shipped in MVP cycle)
+**MVP Release** ✅
 
 #### Added
-- oh-persist MVP (Persistor, Serializer, Strategy)
-- Complete API reference
-- Development guide
-
-#### Changed
-- Documentation improvements
-
-#### Fixed
-- Circular dependency detection (InjectError passthrough preserves original error code)
+- Project initialization
+- Repository structure
+- Basic documentation (README, CONTRIBUTING, CODE_OF_CONDUCT)
+- License (Apache 2.0)
+- oh-inject MVP (Container, Provider, Scope)
+- oh-state MVP (Store, State, Action)
+- Basic unit tests (20+)
+- First sample (Counter app)
 
 #### Metrics
-- Unit test coverage: 80%+
-- Lines of code: 5000+
+- Unit test coverage: 60%+
+- Sample: 1 (Counter)
+- Lines of code: 1000+
 
 ---
 

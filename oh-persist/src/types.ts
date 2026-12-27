@@ -20,6 +20,19 @@ export type SerializerType = 'json' | 'messagepack' | 'custom';
 export type PersistStrategy = 'immediate' | 'lazy' | 'incremental';
 
 /**
+ * 加密 cipher 接口（结构等价于 builtin-plugins 的 PersistCipher）
+ *
+ * 内联定义避免 types.ts ↔ builtin-plugins.ts 循环导入；两接口结构一致可互换。
+ * 注入 PersistConfig.cipher 后内置 encrypt/decrypt 使用此 cipher（而非默认 base64）。
+ */
+export interface StateCipher {
+  /** 加密（输入序列化数据，输出加密数据） */
+  encrypt: (data: string | Uint8Array, key: string) => string | Uint8Array | Promise<string | Uint8Array>;
+  /** 解密（输入加密数据，输出原始序列化数据） */
+  decrypt: (data: string | Uint8Array, key: string) => string | Uint8Array | Promise<string | Uint8Array>;
+}
+
+/**
  * 持久化配置
  */
 export interface PersistConfig {
@@ -81,6 +94,25 @@ export interface PersistConfig {
    * 加密密钥（如果 encrypt 为 true）
    */
   encryptionKey?: string;
+
+  /**
+   * 加密 cipher（可选，结构等价于 builtin-plugins 的 PersistCipher）
+   *
+   * 注入后内置 encrypt/decrypt 使用此 cipher（而非默认 base64 混淆）。
+   * 生产环境注入真实 AES/SM4 等算法；不注入时用 base64Cipher（防肉眼读取，非真加密）。
+   *
+   * 优先级：encrypt 插件（findByCapability）> config.cipher > 内置 base64。
+   *
+   * @example
+   * ```typescript
+   * const aesCipher: StateCipher = {
+   *   encrypt: async (data, key) => myAesEncrypt(data, key),
+   *   decrypt: async (data, key) => myAesDecrypt(data, key),
+   * };
+   * createPersistor({ encrypt: true, encryptionKey: 'k', cipher: aesCipher });
+   * ```
+   */
+  cipher?: StateCipher;
   
   /**
    * 压缩（如果序列化器支持）

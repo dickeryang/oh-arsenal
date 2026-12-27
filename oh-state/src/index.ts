@@ -43,6 +43,7 @@ export type {
   SyncConfigShape,
   SyncManagerLike,
   StoreSyncHandlersLike,
+  StateCipherShape,
 } from './types';
 
 // 导出历史类型

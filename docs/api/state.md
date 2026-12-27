@@ -10,6 +10,7 @@
 - [Store](#store)
 - [状态历史（undo/redo + 时间旅行）](#状态历史undoredotime-travel)
 - [状态同步（跨标签页）](#状态同步跨标签页)
+- [状态加密（encrypt + cipher 注入）](#状态加密encrypt--cipher-注入)
 - [ReactiveState](#reactivestate)
 - [@UseStore](#usestore)
 - [完整示例](#完整示例)
@@ -47,7 +48,11 @@ interface StoreDefinition<S extends object = object> {
   state: () => S;                                    // 状态定义函数
   actions?: Record<string, Function>;                 // Actions 方法
   getters?: Record<string, () => any>;                 // Getters 计算属性
-  persist?: PersistConfig;                           // 持久化配置
+  persist?: PersistConfig;                           // 持久化配置（含状态加密 encrypt/cipher）
+  history?: HistoryConfigShape;                      // 状态历史配置（undo/redo + 时间旅行）
+  sync?: SyncConfigShape;                            // 状态同步配置（跨标签页）
+  profiler?: { time<T>(op: string, mod: string, fn: () => T): T }; // 性能计时源（鸭子类型）
+  onError?: (error: Error, actionName: string) => void; // 错误上报（鸭子类型）
 }
 ```
 
@@ -58,7 +63,11 @@ interface StoreDefinition<S extends object = object> {
 | `state` | `() => S` | 是 | 状态定义函数，返回初始状态 |
 | `actions` | `Record<string, Function>` | 否 | Actions 方法（同步/异步） |
 | `getters` | `Record<string, () => any>` | 否 | Getters 计算属性 |
-| `persist` | `PersistConfig` | 否 | 持久化配置 |
+| `persist` | `PersistConfig` | 否 | 持久化配置（含 `encrypt`/`encryptionKey`/`cipher` 状态加密） |
+| `history` | `HistoryConfigShape` | 否 | 状态历史（undo/redo + travelTo 时间旅行） |
+| `sync` | `SyncConfigShape` | 否 | 状态同步（跨标签页，manager/broadcastLocal/applyStrategy） |
+| `profiler` | `{ time }` | 否 | 性能计时源（注入 oh-core Profiler） |
+| `onError` | `(error, actionName) => void` | 否 | 错误上报（注入 oh-core ReporterCenter） |
 
 **示例**：
 
@@ -655,6 +664,121 @@ const bcBridge: SyncBridge = {
 - **bridge 容错**：publish/dispose 失败静默（传输层错误不中断业务）；applyState 抛错记录 error 事件不中断其他 Store
 - **禁用透传**：setEnabled(false) 或 dispose 后广播透传（不发送）；重新启用恢复 bridge 订阅
 - **消息完整性**：无 type/store 或 state-change 无 state 的消息忽略；ping 消息无操作（保活/诊断用）
+
+---
+
+## 状态加密（encrypt + cipher 注入）
+
+### 概述
+
+配置 `persist.encrypt` 后持久化数据经 cipher 加密存储（防明文落盘）；load 时自动解密还原。依赖 persistor 工厂注入真实存储 + 加密管道（内置简化路径仅日志，加密无意义）。
+
+不配置时行为与 v0.2.x 完全一致（零开销）。
+
+### 启用加密
+
+```typescript
+import { defineStore } from '@oh-arsenal/state';
+import { createPersistor } from '@oh-arsenal/persist';
+
+const store = defineStore('user', {
+  state: () => ({ token: '', theme: 'light' }),
+  persist: {
+    adapter: 'preferences',
+    key: 'user_store',
+    encrypt: true,                    // 启用加密
+    encryptionKey: 'my-secret-key',   // 加密密钥（必填）
+    cipher: myAesCipher,              // 可选：注入真实 AES（默认 base64 混淆）
+    persistor: (cfg) => createPersistor(cfg),  // 工厂透传 encrypt/cipher
+  },
+});
+
+await store.persist();  // 加密存储
+await store.load();     // 自动解密还原
+```
+
+**PersistConfig 加密字段**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `encrypt` | `boolean` | `false` | 是否加密持久化数据 |
+| `encryptionKey` | `string` | — | 加密密钥（encrypt=true 时必填） |
+| `cipher` | `StateCipherShape` | — | 加密 cipher（可选，默认 base64 混淆） |
+
+### StateCipherShape（cipher 鸭子类型）
+
+```typescript
+interface StateCipherShape {
+  encrypt: (data: string | Uint8Array, key: string) => string | Uint8Array | Promise<string | Uint8Array>;
+  decrypt: (data: string | Uint8Array, key: string) => string | Uint8Array | Promise<string | Uint8Array>;
+}
+```
+
+结构等价于 oh-persist 的 `PersistCipher`/`StateCipher`（可互换）；鸭子类型避免 oh-state 直接依赖 oh-persist。
+
+**注入真实 AES 示例**：
+
+```typescript
+import type { StateCipherShape } from '@oh-arsenal/state';
+
+const aesCipher: StateCipherShape = {
+  encrypt: async (data, key) => myAesEncrypt(data, key),   // 真实 AES 加密
+  decrypt: async (data, key) => myAesDecrypt(data, key),   // 真实 AES 解密
+};
+
+persist: { encrypt: true, encryptionKey: 'k', cipher: aesCipher, persistor: ... }
+```
+
+### 默认 base64 cipher
+
+未注入 `cipher` 时用内置 `base64Cipher`（btoa/atob 编码）。
+
+**注意**：base64 是编码非加密，仅防肉眼直接读取；生产环境请注入真实 cipher（AES/SM4 等）。
+
+### cipher 优先级
+
+Persistor 加密优先级（高→低）：
+1. **encrypt 插件**（`findByCapability('encryptSerialized')`）——插件管道加密
+2. **config.cipher**（注入的 cipher）——内置 encrypt 路径用注入 cipher
+3. **内置 base64Cipher**——默认回退（防肉眼读取，非真加密）
+
+同时配置插件与 config.cipher 时，插件优先（config.cipher 不被调用）。
+
+### persistor 工厂透传
+
+加密配置经 `persistor` 工厂透传到真实 Persistor：
+
+```typescript
+// 应用层组装模式（oh-state PersistConfig → oh-persist Persistor）
+persist: {
+  adapter: 'preferences',
+  key: 'user_store',
+  encrypt: true,
+  encryptionKey: 'my-key',
+  cipher: aesCipher,
+  persistor: (cfg) => createPersistor({
+    adapter: cfg.adapter,
+    key: cfg.key,
+    encrypt: cfg.encrypt,          // 透传
+    encryptionKey: cfg.encryptionKey, // 透传
+    cipher: cfg.cipher,             // 透传
+    // ...其他字段
+  }),
+}
+```
+
+Store 的 `persist()` 调用 `persistor.persist(getPersistState())`——getPersistState 应用 pick/omit 过滤后，Persistor 序列化 + 加密 + 存储；`load()` 反向（读取 + 解密 + 反序列化 + 应用状态）。
+
+### 行为说明
+
+- **门控**：`config.encrypt && config.encryptionKey` 同时满足才加密（无 key 时不加密，明文存储）
+- **对称解密**：persist 用 cipher.encrypt，load 用 cipher.decrypt（同一 cipher + key，互逆还原）
+- **异步 cipher 支持**：encrypt/decrypt 可返回 Promise（异步 AES 等）；Persistor await 处理
+- **pick 过滤 + 加密组合**：getPersistState 先按 pick/omit 过滤字段，再序列化加密（仅持久化字段被加密）
+- **插件优先**：encrypt 插件存在时优先于 config.cipher（config.cipher 不被调用）
+- **decrypt 失败容错**：存储数据损坏（非 cipher 格式）时 decrypt 抛错 → load 容错返回 null（状态保持初始，不应用损坏数据）
+- **encrypt=false 向后兼容**：未配置或 false 时明文存储（cipher 不被调用，与 v0.2.x 一致）
+- **依赖 persistor 工厂**：加密需真实存储 + 管道；内置简化路径（未注入 persistor）仅日志，加密无意义
 
 ---
 

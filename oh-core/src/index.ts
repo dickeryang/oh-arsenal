@@ -35,6 +35,34 @@ export { Profiler, ProfilerImpl } from './profiler';
 // 导出错误上报注册中心
 export { ReporterCenter, ReporterCenterImpl } from './reporter-center';
 
+// 导出配置中心
+export { ConfigCenter, createConfigCenter } from './config-center';
+
+// 导出功能开关
+export { FeatureFlagCenter, createFeatureFlagCenter } from './feature-flag';
+
+// 导出功能开关类型
+export type {
+  FlagContext,
+  FlagCondition,
+  FlagRule,
+  FeatureFlagDefinition,
+  FlagEvaluation,
+  FeatureFlagConfig,
+  FeatureFlagStats,
+} from './feature-flag-types';
+
+// 导出配置中心类型
+export type {
+  EnvironmentName,
+  ConfigValue,
+  ConfigObject,
+  ConfigSource,
+  ConfigCenterConfig,
+  ConfigChangeEvent,
+  ConfigCenterStats,
+} from './config-types';
+
 // 导出类型定义
 export type {
   ErrorContext,
