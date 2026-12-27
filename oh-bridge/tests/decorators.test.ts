@@ -6,37 +6,37 @@ interface DemoEvents {
   'cart:updated': { count: number };
 }
 
-const channel = new Channel<DemoEvents>('decorators');
+function createComponent() {
+  const channel = new Channel<DemoEvents>('decorators');
 
-/** 模拟 ArkTS 组件（带 aboutToDisappear 生命周期） */
-class DemoComponent {
-  readonly received: string[] = [];
-  prefix = 'COMP';
+  /** 模拟 ArkTS 组件（带 aboutToDisappear 生命周期） */
+  class DemoComponent {
+    readonly received: string[] = [];
+    prefix = 'COMP';
 
-  @Subscribe(channel, 'user:login')
-  onLogin(payload: { userId: string }): void {
-    this.received.push(`${this.prefix}:login:${payload.userId}`);
+    @Subscribe(channel, 'user:login')
+    onLogin(payload: { userId: string }): void {
+      this.received.push(`${this.prefix}:login:${payload.userId}`);
+    }
+
+    @Subscribe(channel, 'cart:updated', { once: true })
+    onCart(payload: { count: number }): void {
+      this.received.push(`${this.prefix}:cart:${payload.count}`);
+    }
+
+    aboutToDisappear(): void {
+      this.received.push('disappear');
+    }
   }
 
-  @Subscribe(channel, 'cart:updated', { once: true })
-  onCart(payload: { count: number }): void {
-    this.received.push(`${this.prefix}:cart:${payload.count}`);
-  }
-
-  aboutToDisappear(): void {
-    this.received.push('disappear');
-  }
+  return { channel, DemoComponent };
 }
 
 describe('@Subscribe 装饰器功能性测试', () => {
-  beforeEach(() => {
-    channel.clear();
-  });
-
   it('should bind component instance as this and deliver payloads', () => {
+    const { channel, DemoComponent } = createComponent();
     const comp = new DemoComponent();
     comp.prefix = 'A';
-    // 模拟组件访问方法以建立实例绑定
     void comp.onLogin;
     void comp.onCart;
 
@@ -47,6 +47,7 @@ describe('@Subscribe 装饰器功能性测试', () => {
   });
 
   it('should unsubscribe ALL decorated methods on aboutToDisappear', () => {
+    const { channel, DemoComponent } = createComponent();
     const comp = new DemoComponent();
     void comp.onLogin;
     void comp.onCart;
@@ -63,6 +64,7 @@ describe('@Subscribe 装饰器功能性测试', () => {
   });
 
   it('should support manual unsubscribeAll and once semantics', () => {
+    const { channel, DemoComponent } = createComponent();
     const comp = new DemoComponent();
     void comp.onLogin;
     void comp.onCart;

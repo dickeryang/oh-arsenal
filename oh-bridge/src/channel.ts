@@ -22,7 +22,7 @@ import { Logger } from '../../oh-core/src';
  * options 仅含持久化订阅选项（once/priority/filter）；
  * replay 为订阅时一次性行为，不存入包装器（在 subscribe 内单独处理）。
  */
-interface ListenerWrapper<T extends EventPayload = EventPayload> {
+interface ListenerWrapper<T = EventPayload> {
   handler: EventHandler<T>;
   options: Required<Pick<SubscribeOptions, 'once' | 'priority' | 'filter'>>;
   id: string;
@@ -78,14 +78,14 @@ export class Channel<TEvents extends object = Record<string, EventPayload>> {
     // 中间件初始注册（config.middleware 列表）
     if (config.middleware && config.middleware.length > 0) {
       for (const entry of config.middleware) {
-        this.useMiddleware(entry.name, entry.fn, entry.priority ?? 0);
+        this.useMiddleware(entry.name, entry.fn as Middleware<TEvents[keyof TEvents]>, entry.priority ?? 0);
       }
     }
     
     // 过滤链初始注册（config.filters 列表）
     if (config.filters && config.filters.length > 0) {
       for (const entry of config.filters) {
-        this.addFilter(entry.name, entry.fn, entry.priority ?? 0, entry.enabled ?? true);
+        this.addFilter(entry.name, entry.fn as FilterFn<TEvents[keyof TEvents]>, entry.priority ?? 0, entry.enabled ?? true);
       }
     }
   }
@@ -121,7 +121,7 @@ export class Channel<TEvents extends object = Record<string, EventPayload>> {
     // 门控：replay.enabled（回放历史）或 eventPersistence 激活（审计持久化）任一即可。
     if (!hasPipeline) {
       if (this.config.replay?.enabled || this.isPersistenceEnabled()) {
-        this.recordEvent(event, payload);
+        this.recordEvent(event, payload as EventPayload);
       }
       if (!listeners || listeners.length === 0) {
         if (this.config.debug) {
@@ -134,7 +134,7 @@ export class Channel<TEvents extends object = Record<string, EventPayload>> {
     // 管道执行体：中间件转换 → 过滤链准入 → 录制（转换后的载荷）→ 分发监听器
     const pipe = async (): Promise<void> => {
       // 1. 中间件管道（无中间件时 runMiddlewarePipe 快速路径返回原 ctx）
-      const ctx = await this.runMiddlewarePipe(event, payload);
+      const ctx = await this.runMiddlewarePipe(event, payload as EventPayload);
       
       // 2. 短路：中间件设置 stopped → 跳过过滤/录制与分发
       if (ctx.stopped) {
@@ -230,7 +230,7 @@ export class Channel<TEvents extends object = Record<string, EventPayload>> {
         );
         const processListener = async (wrapper: ListenerWrapper<any>) => {
           try {
-            if (wrapper.options.filter && !wrapper.options.filter(payload)) {
+            if (wrapper.options.filter && !wrapper.options.filter(payload as EventPayload)) {
               return;
             }
             if (wrapper.options.once) {

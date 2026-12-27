@@ -21,7 +21,7 @@ export interface EventRegistry {
 /**
  * 事件处理器类型
  */
-export type EventHandler<T extends EventPayload = EventPayload> = (payload: T) => void | Promise<void>;
+export type EventHandler<T = EventPayload> = (payload: T) => void | Promise<void>;
 
 /**
  * 事件订阅选项
@@ -198,7 +198,7 @@ export interface EventPersistenceConfig {
  *
  * 中间件通过读取/修改 context 实现拦截、转换与短路。
  */
-export interface MiddlewareContext<T extends EventPayload = EventPayload> {
+export interface MiddlewareContext<T = EventPayload> {
   /** 事件名称 */
   event: string;
   /** 事件载荷（中间件可转换替换；不可变语义见 useMiddleware 文档） */
@@ -233,14 +233,14 @@ export interface MiddlewareContext<T extends EventPayload = EventPayload> {
  * });
  * ```
  */
-export type Middleware<T extends EventPayload = EventPayload> = (
+export type Middleware<T = EventPayload> = (
   ctx: MiddlewareContext<T>
 ) => void | Promise<void>;
 
 /**
  * 中间件注册信息
  */
-export interface MiddlewareEntry<T extends EventPayload = EventPayload> {
+export interface MiddlewareEntry<T = EventPayload> {
   /** 中间件名称（唯一标识，重复注册覆盖） */
   name: string;
   /** 中间件函数 */
@@ -270,7 +270,7 @@ export interface MiddlewareEntry<T extends EventPayload = EventPayload> {
  * channel.addFilter('admin-only', (payload) => payload.role === 'admin');
  * ```
  */
-export type FilterFn<T extends EventPayload = EventPayload> = (
+export type FilterFn<T = EventPayload> = (
   payload: T,
   event: string
 ) => boolean | Promise<boolean>;
@@ -278,7 +278,7 @@ export type FilterFn<T extends EventPayload = EventPayload> = (
 /**
  * 过滤链注册信息（内部）
  */
-export interface FilterChainEntry<T extends EventPayload = EventPayload> {
+export interface FilterChainEntry<T = EventPayload> {
   /** 过滤器名称（唯一标识，重复注册覆盖） */
   name: string;
   /** 过滤函数 */

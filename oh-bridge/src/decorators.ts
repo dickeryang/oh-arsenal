@@ -1,5 +1,5 @@
 import { Channel } from './channel';
-import type { EventHandler, SubscribeOptions, EventPayload } from './types';
+import type { EventHandler, SubscribeOptions } from './types';
 
 /**
  * 订阅信息记录
@@ -88,7 +88,7 @@ export function Subscribe<TEvents extends object>(
     target: object,
     propertyKey: string,
     descriptor: TypedPropertyDescriptor<(...args: any[]) => any>
-  ): void {
+  ): TypedPropertyDescriptor<(...args: any[]) => any> {
     const originalMethod = descriptor.value;
     if (typeof originalMethod !== 'function') {
       throw new Error(`@Subscribe decorator requires a method: ${propertyKey}`);
@@ -102,8 +102,8 @@ export function Subscribe<TEvents extends object>(
     const componentId = state.componentId;
 
     // 事件分发时动态读取当前组件实例作为 this，保证装饰器方法可访问组件字段
-    const wrappedHandler: EventHandler<any> = (payload: unknown): unknown => {
-      return originalMethod.apply(state!.instance ?? target, [payload]);
+    const wrappedHandler: EventHandler<any> = (payload: any): void => {
+      void originalMethod.apply(state!.instance ?? target, [payload]);
     };
 
     // 订阅事件
@@ -117,18 +117,6 @@ export function Subscribe<TEvents extends object>(
       unsubscribe,
     });
 
-    // 用 getter 返回绑定实例的方法，记录最近访问的组件实例
-    Object.defineProperty(target, propertyKey, {
-      configurable: true,
-      enumerable: descriptor.enumerable,
-      get(this: unknown) {
-        state!.instance = this;
-        const bound = (...args: unknown[]): unknown => originalMethod.apply(this, args);
-        (bound as { __componentId?: string }).__componentId = componentId;
-        return bound;
-      },
-    });
-
     // 修改 aboutToDisappear 生命周期钩子（每个原型只包装一次）
     if (!lifecycleWrapped.has(target) && typeof (target as { aboutToDisappear?: unknown }).aboutToDisappear === 'function') {
       lifecycleWrapped.add(target);
@@ -139,6 +127,18 @@ export function Subscribe<TEvents extends object>(
         originalAboutToDisappear.call(this);
       };
     }
+
+    // 返回新描述符（供 TS __decorate 应用）：getter 记录最近访问的组件实例并返回绑定方法
+    return {
+      configurable: true,
+      enumerable: descriptor.enumerable,
+      get(this: unknown) {
+        state!.instance = this;
+        const bound = (...args: unknown[]): unknown => originalMethod.apply(this, args);
+        (bound as { __componentId?: string }).__componentId = componentId;
+        return bound;
+      },
+    };
   };
 }
 
