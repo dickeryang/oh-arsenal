@@ -8,7 +8,7 @@
 
 - [createPersistor](#createpersistor)
 - [Persistor](#persistor)
-- [插件系统（PluginManager + 内置插件）](#插件系统pluginmanager--内置插件)
+- [插件系统（PluginManager + 内置插件 + 敏感数据保护）](#插件系统pluginmanager--内置插件)
 - [Serializer](#serializer)
 - [Adapter](#adapter)
 - [完整示例](#完整示例)
@@ -524,6 +524,76 @@ console.log(manager?.getPlugins()); // 插件列表与执行统计
 - load 短路 → 返回 `null`（不还原可能损坏的状态）
 - 异步钩子暂停管道直至 resolve（顺序语义保证）
 - 管道执行期间的注册/注销不影响本次（快照语义）
+
+### 敏感数据保护插件（createSensitiveDataPlugin）
+
+字段过滤的增强版——模式匹配（精确/通配符/正则）+ 脱敏替换（mask/hash/redact/remove）+ 递归嵌套处理。解决 createFieldFilterPlugin 的三个局限：① 仅精确键名（无模式）② 仅剔除/保留（无脱敏替换）③ 仅顶层（无嵌套递归）。
+
+```typescript
+import { createPersistor, createSensitiveDataPlugin, createFieldFilterPlugin } from '@oh-arsenal/persist';
+
+const persistor = createPersistor({
+  adapter: 'preferences',
+  key: 'user_store',
+  plugins: [
+    // 敏感数据脱敏（priority 9，早于 field-filter）
+    createSensitiveDataPlugin({
+      rules: [
+        { pattern: 'token', strategy: 'redact' },           // 完全红act
+        { pattern: 'password', strategy: 'redact' },
+        { pattern: '*.secret', strategy: 'mask' },          // 嵌套 secret 掩码
+        { pattern: '/^id_/', strategy: 'hash' },             // id_ 前缀哈希（关联分析）
+        { pattern: 'email', strategy: 'redact', replacement: '[EMAIL]' }, // 自定义替换
+        { pattern: 'internalId', strategy: 'remove' },      // 移除字段
+      ],
+      recursive: true,   // 递归嵌套
+      maxDepth: 10,     // 深度限制
+    }),
+    // 结构过滤（priority 10，晚于脱敏）
+    createFieldFilterPlugin({ omit: ['debugInfo'] }),
+  ],
+});
+```
+
+**SensitiveDataPluginConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `rules` | `SensitiveFieldRule[]` | 必填 | 敏感字段规则列表（≥1） |
+| `recursive` | `boolean` | `true` | 递归嵌套对象（false 仅顶层） |
+| `maxDepth` | `number` | `10` | 最大递归深度 |
+| `name` | `string` | `'sensitive-data'` | 插件名称 |
+| `priority` | `number` | `9` | 早于 field-filter（10） |
+
+**SensitiveFieldRule**：
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| `pattern` | `string \| RegExp` | 匹配模式（见下表） |
+| `strategy` | `RedactionStrategy` | 脱敏策略（默认 redact） |
+| `replacement` | `string` | 自定义替换值（覆盖 strategy 默认） |
+| `name` | `string` | 规则名称（诊断用） |
+
+**pattern 匹配模式**：
+
+| 模式 | 示例 | 匹配行为 |
+|------|------|---------|
+| 简单键名 | `'token'` | 键名相等（任意嵌套深度命中） |
+| 点号路径 | `'user.profile.secret'` | 完整路径相等（嵌套键路径） |
+| 通配符 | `'*.secret'` / `'user.*.secret'` | `*` 匹配任意路径段（段数须相等） |
+| 正则字符串 | `'/^id_/'` | RegExp.test(path) |
+| RegExp 实例 | `/^tmp_/` | RegExp.test(path) |
+
+**RedactionStrategy 脱敏策略**：
+
+| 策略 | 行为 | 示例（`'secret-token-value'`） |
+|------|------|------|
+| `redact`（默认） | 完全替换 `[REDACTED]` | `[REDACTED]` |
+| `mask` | 保留首尾，中间 `*` | `s**************e` |
+| `hash` | FNV-1a 8 位 hex（不可逆，关联分析） | `a3f5c8d1` |
+| `remove` | 删除字段（delete key） | （字段消失） |
+
+**与 field-filter 协同**：两者可组合——sensitive-data 先脱敏（priority 9）→ field-filter 后过滤（priority 10）。脱敏处理深拷贝隔离（Store 状态保持原值，仅持久化数据脱敏）；load 后不还原（脱敏不可逆）。
 
 ### 行为说明
 

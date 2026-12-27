@@ -119,32 +119,39 @@
 
 ---
 
-### v0.4.0（第 10-12 周）🔄 进行中
+### v0.4.0（第 10-12 周）✅ 已完成（2026-12-27）
 
 **目标**：企业特性与稳定性
 
 **已完成功能**：
-- [x] **企业特性（部分）**
+- [x] **企业特性（全部）**
   - [x] 多环境配置—— ConfigCenter（环境感知 + 分层合并 base/default/当前环境层 + 远程 Provider 抽象 + 变更订阅 diff + 环境切换）
   - [x] 功能开关（Feature Flag）—— FeatureFlagCenter（规则评估 environment/attribute/percent/custom + all/any/none 组合 + FNV-1a 百分比灰度 + 评估缓存）
-  - [ ] A/B 测试支持（待开始，功能开关 percent 灰度已提供基础）
-  - [ ] 远程配置（待开始，ConfigCenter remote source 抽象已提供基础）
+  - [x] A/B 测试支持—— ABTestManager（FNV-1a 稳定哈希流量分配 + weight 归一化 + Welch z-test 显著性检验 + 置信区间/lift + FeatureFlag/ConfigCenter 集成）
+  - [x] 远程配置—— RemoteConfigProvider（缓存 TTL + 自动轮询 + watch 推送 + 三级回退链 + 重试 + 并发互斥 + 状态订阅）
 
-- [x] **稳定性提升（部分）**
+- [x] **稳定性提升（3/4，内存泄漏检测延期）**
   - [x] 错误监控—— StabilityMonitor（全局 uncaughtException/unhandledRejection 捕获 + ErrorAggregation byModule/byCode/byType 聚合 + ratePerMinute 速率 + 滑动窗口限流）
   - [x] 崩溃报告—— StabilityReport（fatal 判定 + recentOperations 崩溃上下文 + recordOperation 操作环形缓冲 + ReporterCenter 分发集成）
   - [x] 性能监控—— Profiler 已覆盖（v0.2.0：time/timeAsync 计时 + avg/min/max/P95/P99 聚合 + 阈值告警；StabilityMonitor 互补错误维度）
   - [ ] 内存泄漏检测（延期：依赖 WeakRef/FinalizationRegistry 运行时支持验证 + 真机堆快照分析工具链）
 
-- [x] **安全增强（部分）**
+- [x] **安全增强（全部）**
   - [x] 状态加密—— Store encrypt 配置 + StateCipherShape cipher 注入（oh-persist cipher 管道集成 + 默认 base64 回退 + 插件优先级）
-  - [ ] 敏感数据保护（待开始，字段过滤插件 + 状态加密已提供基础）
-  - [ ] 安全审计工具（待开始）
+  - [x] 敏感数据保护—— createSensitiveDataPlugin（模式匹配：键名/点号路径/通配符/正则 + 4 种脱敏策略 redact/mask/hash/remove + 递归嵌套 + 深拷贝隔离 + field-filter 协同）
+  - [x] 安全审计工具—— SecurityAuditor（RBAC/ABAC 权限检查 + guard 一体化包装 + 审计记录环形缓冲 + 敏感字段自动脱敏 + 合规报告 + 事件流订阅）
 
-**预期成果**：
-- 企业特性可用（多环境配置 + 功能开关已落地）
-- 稳定性显著提升（错误监控 + 崩溃报告已落地；性能监控 Profiler 已覆盖）
-- 安全性增强（状态加密已落地）
+**延期项（工具链依赖，转入 v0.5+）**：
+- [ ] 内存泄漏检测 → 需 WeakRef/FinalizationRegistry 运行时验证 + 真机堆快照工具链
+
+**实际成果**：
+- 1003 tests / 30 suites 全部通过（v0.4.0 新增 303：ConfigCenter 35 + FeatureFlagCenter 45 + StabilityMonitor 40 + ABTest 61 + RemoteConfig 29 + 敏感数据 29 + SecurityAuditor 51 + 状态加密 13）—— **1000+ 测试里程碑达成**
+- lint / type-check / build 全绿
+
+**预期成果对照**：
+- [x] 企业特性可用（多环境配置 + 功能开关 + A/B 测试 + 远程配置全部落地）
+- [x] 稳定性显著提升（错误监控 + 崩溃报告 + 性能监控已落地；内存泄漏检测延期）
+- [x] 安全性增强（状态加密 + 敏感数据保护 + 安全审计全部落地）
 
 ---
 

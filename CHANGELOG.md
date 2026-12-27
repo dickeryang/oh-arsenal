@@ -38,22 +38,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - ReporterCenter 集成：StabilityReport → ErrorReport 转换经 dispatch 分发到所有 reporter（Sentry/控制台/自定义）；dispatch 同步抛错/异步 reject 静默容错
   - 回调与容错：onCrash/onError 回调（抛错不中断捕获）+ sanitizeStack 堆栈裁剪（生产敏感行裁剪）+ 非 Error 值 toError 转换 + getRecentReports 深拷贝隔离
   - 生命周期：start/stop/dispose（幂等）+ enabled=false 禁用模式（仅手动 captureError）+ 未注册全局源时手动捕获仍可用
+- **oh-core A/B 测试（ABTestManager）**
+  - 实验定义管理：defineExperiment/removeExperiment/getExperiment（只读副本）/listExperiments/listExperimentsByStatus/listExperimentsByTag + 同 key 覆盖保留状态
+  - 流量分配：FNV-1a 稳定哈希（同 userId 同实验分组恒定）+ weight 归一化累积区间映射 + 自定义 hashFn + 无 userId 随机哈希
+  - 指标收集：trackMetric/trackMetricBatch + 显式 variant 归因（服务端/测试）+ 指标白名单 + 观测环形缓冲 + onObservation 实时回调
+  - 显著性检验：Welch 两样本 z-test + A&S erf 正态 CDF p 值 + 逆 CDF 二分反演置信区间 + lift 相对提升 + sampleSufficient 样本充足性
+  - 实验报告：variantStats（count/mean/variance/stdDev/min/max）+ significance（control vs 各 treatment）+ totalUsers 去重
+  - FeatureFlag 集成：getFlagContext（分组驱动 flag 评估）+ getVariantConfig（ConfigCenter 键值下发）
+  - 生命周期：draft→running→paused/completed/archived 状态机 + 非法转换拒绝 + onStatusChange
+- **oh-core 远程配置（RemoteConfigProvider）**
+  - ConfigSource 高层封装：缓存 TTL（命中/过期刷新/0 不缓存）+ 自动轮询（pollInterval 周期 refresh）+ watch 推送订阅（diff 检测 onUpdate）
+  - 三级回退链：远程成功→新配置；失败+缓存→stale；失败+无缓存+fallback→error；失败+无缓存+无 fallback→保留当前
+  - 重试机制：retryCount 单次刷新内重试（网络抖动）+ 重试间无退避
+  - 并发互斥：loading 锁防并发刷新竞争（轮询+手动+watch）
+  - 状态订阅：onStatusChange + onStatus(listener) 双通道 + RemoteConfigStatus 状态机（idle/connecting/connected/error/stale）
+  - 职责分离：start()=监控（轮询+watch），load()=加载，immediate:true=构造加载——避免 start 加载与 watch 竞态
+- **oh-persist 敏感数据保护（createSensitiveDataPlugin）**
+  - 模式匹配：简单键名（任意深度）/点号路径（精确路径）/通配符（`*.secret`）/正则字符串（`/^id_/`）/RegExp 实例
+  - 4 种脱敏策略：redact（[REDACTED]）/mask（首尾保留中间 *）/hash（FNV-1a 8 位 hex 关联分析）/remove（delete 字段）+ 自定义 replacement
+  - 递归嵌套：recursive + maxDepth 深度限制 + 数组元素对象递归
+  - 深拷贝隔离：Store 状态保持原值，仅持久化数据脱敏；load 后不还原（不可逆）
+  - 与 field-filter 协同：sensitive-data（priority 9）先脱敏 → field-filter（priority 10）后过滤
+- **oh-core 安全审计（SecurityAuditor）**
+  - 权限检查（RBAC/ABAC）：策略按 priority 升序评估首个匹配生效 + condition 谓词（抛错跳过）+ action/resource 多重匹配 + defaultDeny 安全侧兜底
+  - 资源匹配：精确（user:123）/通配符前缀（config:*）/正则（/^order:\d+$/）
+  - guard 包装：权限检查+审计记录+执行一体化（拒绝抛错+denied 记录；放行执行+success/failure 记录+duration）
+  - 审计记录：环形缓冲（maxRecords）+ 敏感字段自动脱敏（sensitiveKeys 默认 password/token/secret/credential）+ 过滤查询（action/outcome/actor/resourcePrefix）+ 深拷贝隔离
+  - 合规报告：byAction/byOutcome/byActor 聚合 + deniedRecords/failedRecords 重点审查 + denyRate/failureRate 告警指标 + topAction
+  - 事件流：onEvent 统一事件（record/permission-check/policy-change）+ denied 检查自动产生 denied 记录 + policy-change added/updated/removed 检测
+  - 策略管理：addPolicy/removePolicy/getPolicy/listPolicies/setPolicyEnabled/clearPolicies + 同 key 覆盖
 
 #### Changed
-- API 文档：core.md 补充 ConfigCenter/FeatureFlagCenter/StabilityMonitor 章节、state.md 补充状态加密章节 + StoreDefinition 接口更新（history/sync/profiler/onError 字段）
-- oh-state PersistConfig 新增 `encrypt`/`encryptionKey`/`cipher`；oh-persist PersistConfig 新增 `cipher`
-- oh-core index.ts 导出 ConfigCenter/FeatureFlagCenter/StabilityMonitor 及全部类型；oh-state index.ts 导出 StateCipherShape
+- API 文档：core.md 补充 ConfigCenter/FeatureFlagCenter/StabilityMonitor/ABTestManager/RemoteConfigProvider/SecurityAuditor 章节、state.md 补充状态加密章节 + StoreDefinition 接口更新、persist.md 补充敏感数据保护插件文档、inject.md 补充懒加载/条件注入/工厂增强、bridge.md 补充回放/中间件/持久化/过滤链
+- oh-state PersistConfig 新增 `encrypt`/`encryptionKey`/`cipher`；oh-persist PersistConfig 新增 `cipher` + createSensitiveDataPlugin
+- oh-core index.ts 导出 ConfigCenter/FeatureFlagCenter/StabilityMonitor/ABTestManager/RemoteConfigProvider/SecurityAuditor 及全部类型；oh-state index.ts 导出 StateCipherShape；oh-persist index.ts 导出 createSensitiveDataPlugin
 - FeatureFlagCenter 与 ConfigCenter 协同模式：开关定义可远程下发（应用层 defineFlag 同步）
 - StabilityMonitor 与 ReporterCenter 协同模式：崩溃报告经 ReporterCenter 分发（复用现有上报基础设施）
+- ABTestManager 与 FeatureFlagCenter/ConfigCenter 协同：getFlagContext 驱动 flag 评估 + getVariantConfig 下发配置
+- RemoteConfigProvider 与 ConfigCenter 协同：onUpdate 回调合并远程配置到 layers
 
 #### Fixed
 - **oh-core StabilityMonitor Logger this 绑定缺陷**（`const logFn = fatal ? Logger.error : Logger.warn` 解构引用致调用时 this 丢失 → this.emit undefined；改为直接方法调用保持绑定）
 - **oh-core StabilityMonitor getRecentReports 浅拷贝缺陷**（`{ ...r }` 未嵌套克隆 error/recentOperations/extra → 外部修改污染内部状态；改为深拷贝副本）
-- **oh-core reporter-boundary 测试 flaky 修复**（`expect(duration).toBe(0)` 在 Date.now() 毫秒精度下同步 handler 常跨毫秒边界致 0/1 抖动 → 改为 `toBeLessThan(10)` 容差断言，语义不变：验证同步快速路径无超时竞争）
+- **oh-core reporter-boundary 测试 flaky 修复**（`expect(duration).toBe(0)` 在 Date.now() 毫秒精度下同步 handler 常跨毫秒边界 → 改为 `toBeLessThan(10)` 容差断言，语义不变：验证同步快速路径无超时竞争）
+- **oh-core RemoteConfigProvider start() 与 watch 竞态缺陷**（start() 触发异步 load 同时订阅 watch，load 完成晚于推送会覆盖推送结果 → start() 职责分离为纯监控（轮询+watch），加载由 load()/immediate 负责）
+- **oh-core SecurityAuditor addPolicy 存在性检测时机缺陷**（注册后才检测 policies.has → 新增误报 updated；改为注册前检测区分 added/updated）
+- **oh-persist sensitive-data-plugin remove 策略缺陷**（`obj[key] = undefined` 保留键（值 undefined）→ 字段未真正删除；改为 REMOVE_SENTINEL 哨兵 + delete 字段）
+- **oh-persist sensitive-data-plugin 点号路径匹配缺陷**（`'a.b'` 仅键名匹配永不命中嵌套路径 → 含点号无通配符模式改为精确路径匹配（path === pattern））
 
 #### Metrics
-- Unit tests: **833 tests / 26 suites 全部通过**（新增 ConfigCenter 35 + FeatureFlagCenter 45 + 状态加密端到端 13 + StabilityMonitor 40）
+- Unit tests: **1003 tests / 30 suites 全部通过**（新增 A/B 测试 61 + 远程配置 29 + 敏感数据保护 29 + 安全审计 51 + 此前 ConfigCenter 35 + FeatureFlagCenter 45 + 状态加密 13 + StabilityMonitor 40）
 - lint / type-check 全绿
+- **1000+ 测试里程碑达成**
 
 ### Added
 - VitePress documentation site with local search, dark mode and custom brand theme

@@ -13,6 +13,9 @@
 - [ConfigCenter（多环境配置）](#configcenter多环境配置)
 - [FeatureFlagCenter（功能开关）](#featureflagcenter功能开关)
 - [StabilityMonitor（稳定性监控）](#stabilitymonitor稳定性监控)
+- [ABTestManager（A/B 测试）](#abtestmanagerab-测试)
+- [RemoteConfigProvider（远程配置）](#remoteconfigprovider远程配置)
+- [SecurityAuditor（安全审计）](#securityauditor安全审计)
 - [类型定义](#类型定义)
 - [错误处理](#错误处理)
 - [完整示例](#完整示例)
@@ -942,6 +945,306 @@ const monitor = new StabilityMonitor({ reporterCenter: ReporterCenter });
 - **非 Error 值转换**：captureError 接收任意值，内部 toError 转换（String(value) 构造）
 - **深拷贝隔离**：getRecentReports 返回深拷贝副本（含嵌套 error/recentOperations/extra）
 - **禁用模式**：enabled=false 时不注册全局源，手动 captureError 仍可用（错误监控不依赖全局源）
+
+---
+
+## ABTestManager（A/B 测试）
+
+### 概述
+
+实验管理：实验定义 + 流量分配（稳定哈希分组）+ 指标收集 + 显著性检验（z-test）。与 FeatureFlagCenter 集成（实验分组驱动 flag 评估）；与 ConfigCenter 集成（实验配置下发）。
+
+### 构造与配置
+
+```typescript
+import { ABTestManager } from '@oh-arsenal/core';
+
+const abtest = new ABTestManager({
+  experiments: [
+    {
+      key: 'checkout-redesign',
+      name: '结账页重设计',
+      variants: [
+        { value: 'control', weight: 50, description: '原结账页' },
+        { value: 'treatment', weight: 50, description: '新结账页', config: { layout: 'v2' } },
+      ],
+      metrics: ['conversion-rate', 'avg-order-value'],
+      minSampleSize: 1000,
+    },
+  ],
+  significanceLevel: 0.05,      // 默认 95% 置信度
+  defaultMinSampleSize: 100,
+  maxObservations: 10000,        // 观测环形缓冲上限
+});
+
+abtest.start('checkout-redesign');
+
+// 流量分配（稳定分组：同 userId 同实验恒定）
+const assignment = abtest.getVariant('checkout-redesign', 'user-123');
+
+// 收集指标（显式 variant 归因：服务端/测试场景）
+abtest.trackMetric('checkout-redesign', 'user-123', 'conversion-rate', 1, 'treatment');
+
+// 显著性检验报告
+const report = abtest.getReport('checkout-redesign');
+console.log(report.significance[0].significant, report.significance[0].lift);
+```
+
+**ABTestConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `experiments` | `ExperimentDefinition[]` | `[]` | 初始实验列表 |
+| `hashFn` | `(input) => number` | FNV-1a | 自定义哈希（[0,1) 输出） |
+| `significanceLevel` | `number` | `0.05` | 显著性水平 |
+| `defaultMinSampleSize` | `number` | `100` | 默认最小样本量 |
+| `maxObservations` | `number` | `10000` | 观测环形缓冲上限 |
+| `enableMetrics` | `boolean` | `true` | 指标收集开关 |
+| `onStatusChange` | `(exp, from, to) => void` | — | 状态变更回调 |
+| `onObservation` | `(obs) => void` | — | 指标观测回调 |
+
+### 实验定义（ExperimentDefinition）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `key` | `string` | 实验唯一标识 |
+| `name` | `string` | 实验名称 |
+| `variants` | `ExperimentVariant[]` | 分支列表（≥2；weight 归一化为百分比） |
+| `status` | `ExperimentStatus` | 初始状态（默认 draft） |
+| `metrics` | `string[]` | 关注指标（白名单） |
+| `minSampleSize` | `number` | 最小样本量（显著性前置） |
+| `tags` | `string[]` | 分类标签 |
+
+**ExperimentVariant**：`{ value, weight, description?, config? }`——`config` 驱动 ConfigCenter 键值。
+
+### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `defineExperiment(exp)` | 注册/更新实验（同 key 覆盖保留状态） |
+| `removeExperiment(key)` | 移除实验 |
+| `getExperiment(key)` / `hasExperiment(key)` / `listExperiments()` | 实验查询 |
+| `start(key)` / `pause(key)` / `complete(key)` / `archive(key)` | 生命周期转换 |
+| `getStatus(key)` | 获取状态 |
+| `getVariant(key, userId?)` | 流量分配（稳定哈希） |
+| `getVariantConfig(key, userId?)` | 分支配置（ConfigCenter 集成） |
+| `getFlagContext(key, userId?)` | FeatureFlag 集成上下文 |
+| `trackMetric(exp, userId, metric, value, variant?)` | 收集指标观测 |
+| `trackMetricBatch(exp, metric, entries)` | 批量收集 |
+| `getReport(key)` / `getAllReports()` | 实验报告 |
+| `getStats()` | 统计信息 |
+| `clearObservations()` / `dispose()` | 清理 |
+
+### 流量分配
+
+- **稳定哈希**：`hashFn(`${experimentKey}:${userId}`)` → [0,1) → 权重区间映射（同 userId 同实验分组恒定）
+- **权重归一化**：variants weight 相对值归一化为百分比累积区间
+- **无 userId**：随机哈希（不稳定，预留扩展）
+- **非 running**：返回缓存分配（participating=false）或空
+
+### 显著性检验（z-test）
+
+- **Welch 两样本**：`z = (mean_t - mean_c) / sqrt(var_t/n_t + var_c/n_c)`
+- **p 值**：双侧（A&S erf 近似正态 CDF）；`p < significanceLevel` 显著
+- **置信区间**：`diff ± z_critical * SE`（z_critical 逆 CDF 二分反演）
+- **lift**：`(mean_t - mean_c) / mean_c`（mean_c=0 → ±Infinity）
+- **样本充足性**：两分支均 ≥ minSampleSize（不足标注 sampleSufficient=false）
+- **control 约定**：variants 列表第一个；treatment 为其余各分支
+
+### 行为说明
+
+- **状态机**：draft→running→paused/completed/archived；archived 终态；非法转换拒绝
+- **指标白名单**：experiment.metrics 指定时仅收集列表内指标；未指定收集任意
+- **显式 variant 归因**：trackMetric 第 5 参数覆盖哈希分配（服务端/批量/测试）
+- **观测环形缓冲**：maxObservations 超限丢弃最旧；clearObservations 释放内存
+- **diff 检测**：onObservation/onStatusChange 仅实际变化时触发
+- **回调容错**：onStatusChange/onObservation 抛错不中断主流程
+
+---
+
+## RemoteConfigProvider（远程配置）
+
+### 概述
+
+ConfigSource 的高层封装：缓存 TTL + 自动轮询 + 失败回退 + 状态订阅。解决 ConfigSource 裸抽象的三个生产缺口：① 无缓存（每次 load 打远程）② 无轮询（仅 watch 推送，无推送源时配置不更新）③ 无回退（远程失败无兜底）。
+
+### 构造与配置
+
+```typescript
+import { RemoteConfigProvider } from '@oh-arsenal/core';
+
+const provider = new RemoteConfigProvider({
+  source: {
+    load: async () => (await fetch('/config.json')).json(),
+    watch: (cb) => { /* WebSocket/SSE 推送 */ return () => {}; },
+    name: 'http-config',
+  },
+  cacheTtl: 300000,        // 5 分钟缓存
+  pollInterval: 60000,     // 60s 轮询兜底
+  fallback: { apiUrl: '/default-api' },  // 回退配置
+  retryCount: 1,            // 失败重试
+  onUpdate: (cfg) => configCenter.mergeRemote(cfg),
+  onStatusChange: (e) => console.log(e.status, e.error),
+});
+
+provider.start();  // 启动轮询 + watch 订阅
+
+const cfg = await provider.load();  // TTL 内缓存，过期刷新
+await provider.refresh();          // 手动刷新（绕过 TTL）
+
+provider.stop();
+```
+
+**RemoteConfigProviderConfig**：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `source` | `ConfigSource` | 必填 | 底层配置源（HTTP/WebSocket/文件） |
+| `cacheTtl` | `number` | `300000` | 缓存 TTL（0 不缓存） |
+| `pollInterval` | `number` | `0` | 轮询间隔（0 不轮询） |
+| `fallback` | `ConfigObject` | — | 回退配置（远程失败且无缓存时） |
+| `immediate` | `boolean` | `true` | 构造时立即加载 |
+| `retryCount` | `number` | `1` | 失败重试次数 |
+| `onStatusChange` | `(event) => void` | — | 状态变更回调 |
+| `onUpdate` | `(config) => void` | — | 配置更新回调（diff 检测） |
+
+### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `start()` | 启动轮询 + watch 订阅（不触发加载） |
+| `stop()` | 停止轮询 + 取消 watch（保留缓存） |
+| `dispose()` | 销毁（停止 + 清理缓存） |
+| `load()` | 加载配置（TTL 缓存 + 远程刷新 + 回退） |
+| `refresh()` | 手动刷新（绕过 TTL，带重试） |
+| `getCurrent()` | 当前配置（缓存或回退，不触发远程） |
+| `clearCache()` | 清除缓存（下次 load 触发远程） |
+| `getStatus()` / `isCacheValid()` | 状态查询 |
+| `getStats()` | 统计（loadCount/success/failure/fallback/cacheAge/polling） |
+| `onStatus(listener)` | 状态订阅（返回取消函数） |
+
+### 三级回退链
+
+1. **远程成功** → 新配置（status=connected）
+2. **远程失败 + 有缓存** → 过期缓存（status=stale + 告警）
+3. **远程失败 + 无缓存 + fallback** → fallback 配置（status=error + usedFallback）
+4. **远程失败 + 无缓存 + 无 fallback** → 保留当前/空（status=error）
+
+### 行为说明
+
+- **职责分离**：start()=开始监控（轮询+watch）；load()=加载；immediate:true=构造时加载——避免 start 加载与 watch 推送竞态
+- **TTL 缓存**：TTL 内 load 返回缓存（不打远程）；过期触发刷新
+- **轮询兜底**：pollInterval>0 周期 refresh（适合无 watch 推送源）；与 watch 共存（轮询兜底推送丢失）
+- **watch 推送**：源支持 watch 时订阅；推送触发 applyUpdate（diff 检测触发 onUpdate）
+- **并发互斥**：loading 锁防止并发刷新竞争（轮询+手动+watch 可能并发）
+- **重试机制**：retryCount 控制单次刷新内重试（网络抖动）；重试间无退避
+- **diff 检测**：onUpdate 仅配置实际变化时触发（JSON 比较；不可序列化浅比较兜底）
+- **状态订阅**：onStatusChange + onStatus(listener) 双通道；状态机 idle→connecting→connected/error/stale
+
+---
+
+## SecurityAuditor（安全审计）
+
+### 概述
+
+操作审计日志 + 权限检查（RBAC/ABAC）+ 审计事件订阅 + 合规报告。记录关键安全操作（登录/权限变更/数据访问/配置修改）供合规审计与事后追溯；权限检查拦截越权操作（默认 deny 安全侧）；审计事件实时订阅供告警。
+
+### 构造与配置
+
+```typescript
+import { SecurityAuditor } from '@oh-arsenal/core';
+
+const auditor = new SecurityAuditor({
+  policies: [
+    // RBAC：admin 可改权限
+    { name: 'admin-permission', condition: (ctx) => ctx.attributes?.role === 'admin', action: 'permission:change', effect: 'allow' },
+    // 任意用户可登录
+    { name: 'user-login', condition: () => true, action: 'login', effect: 'allow' },
+    // 默认拒绝（安全侧兜底）
+    { name: 'default-deny', effect: 'deny' },
+  ],
+  maxRecords: 1000,          // 审计记录环形缓冲
+  defaultDeny: true,         // 无匹配策略默认拒绝
+  sensitiveKeys: ['password', 'token', 'secret'],  // details 脱敏键
+  onRecord: (r) => auditStore.save(r),   // 导出外部存储
+  onEvent: (e) => alertSystem.notify(e),  // 实时告警
+});
+
+// 权限检查（RBAC）
+const result = auditor.checkPermission({
+  actor: 'user-123',
+  action: 'permission:change',
+  attributes: { role: 'admin' },
+});
+// → { allowed: true, matchedPolicy: 'admin-permission' }
+
+// guard 包装：权限检查 + 审计记录 + 执行一体化
+auditor.guard(
+  { actor: 'user-123', action: 'data:delete', resource: 'user:456', attributes: { role: 'admin' } },
+  () => userService.delete(456),
+);
+// 权限拒绝 → 抛错 + 记录 denied；放行 → 执行 + 记录 success
+
+// 合规报告
+const report = auditor.getComplianceReport(Date.now() - 86400000, Date.now());
+console.log(report.byAction, report.denyRate, report.deniedRecords);
+```
+
+### 核心方法
+
+| 方法 | 说明 |
+|------|------|
+| `addPolicy(policy)` / `removePolicy(name)` / `getPolicy(name)` / `listPolicies()` | 策略管理 |
+| `setPolicyEnabled(name, enabled)` / `clearPolicies()` | 策略开关 |
+| `checkPermission(ctx)` | 权限检查（RBAC/ABAC） |
+| `guard(ctx, fn, options?)` | 权限检查+审计+执行一体化 |
+| `record(record)` | 手动审计记录（敏感字段自动脱敏） |
+| `getRecords(filter?, limit?)` | 审计记录查询（过滤+深拷贝） |
+| `clearRecords()` | 清除记录 |
+| `getComplianceReport(from, to)` | 合规报告（时间段汇总） |
+| `getStats()` / `dispose()` | 统计与生命周期 |
+
+### 权限策略（PermissionPolicy）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `name` | `string` | 策略唯一标识 |
+| `condition` | `(ctx) => boolean` | 条件谓词（不传恒匹配——兜底策略） |
+| `action` | `AuditActionType \| AuditActionType[]` | 适用操作（不传适用所有） |
+| `resource` | `string \| RegExp` | 资源模式（精确/通配符 `*`/正则；不传适用所有） |
+| `effect` | `'allow' \| 'deny'` | 策略效果 |
+| `priority` | `number` | 优先级（越小越先；同优先级保持注册顺序） |
+| `enabled` | `boolean` | 是否启用（默认 true） |
+
+**评估顺序**：策略按 priority 升序评估，首个匹配决定 allow/deny；无匹配按 defaultDeny 兜底（默认 deny 安全侧）。
+
+### 审计记录（AuditRecord）
+
+`{ id, action, outcome, actor, resource?, details?, origin?, sessionId?, denyReason?, error?, timestamp, duration? }`
+
+- **outcome**：success / denied（越权拦截）/ failure（系统错误）
+- **敏感字段脱敏**：details 中 sensitiveKeys 列表的键值自动替换为 `[REDACTED]`（默认 password/token/secret/credential）
+- **denied 自动记录**：权限检查拒绝时自动产生 denied 审计记录（合规审查）
+
+### 合规报告（ComplianceReport）
+
+`{ from, to, totalRecords, byAction, byOutcome, byActor, deniedRecords, failedRecords, denyRate, failureRate, topAction, generatedAt }`
+
+- **聚合**：按操作类型/结果/操作者计数
+- **重点审查**：deniedRecords（拒绝）+ failedRecords（失败）列表
+- **告警指标**：denyRate（拒绝率异常升高告警）+ failureRate
+
+### 行为说明
+
+- **默认 deny 安全侧**：defaultDeny=true（无匹配策略拒绝）；condition 抛错视为不匹配（跳过策略）
+- **guard 一体化**：权限拒绝抛错（不执行 fn）+ 记录 denied；放行执行 fn + 记录 success/failure（fn 抛错透传）
+- **资源匹配**：精确（`user:123`）/ 通配符前缀（`config:*`）/ 正则（`/^order:\d+$/`）
+- **环形缓冲**：maxRecords 超限丢弃最旧；totalRecordCount 累计计数保留
+- **敏感脱敏**：sensitiveKeys 可自定义（默认 password/token/secret/credential）；仅一层递归（性能优先）
+- **事件流**：onEvent 统一事件（record/permission-check/policy-change）；recordPermissionChecks=false 可关闭检查事件
+- **策略变更检测**：addPolicy 区分 added（新增）/updated（同名覆盖）；removePolicy 触发 removed
+- **回调容错**：onRecord/onPermissionCheck/onEvent 抛错不中断主流程
+- **disposed 安全侧**：销毁后 checkPermission 恒拒绝（防越权）
 
 ---
 

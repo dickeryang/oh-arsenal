@@ -44,6 +44,51 @@ export { FeatureFlagCenter, createFeatureFlagCenter } from './feature-flag';
 // 导出稳定性监控
 export { StabilityMonitor, createStabilityMonitor } from './stability-monitor';
 
+// 导出 A/B 测试
+export { ABTestManager, createABTestManager } from './abtest';
+
+// 导出远程配置
+export { RemoteConfigProvider, createRemoteConfigProvider } from './remote-config';
+
+// 导出安全审计
+export { SecurityAuditor, createSecurityAuditor } from './security-auditor';
+
+// 导出安全审计类型
+export type {
+  AuditActionType,
+  AuditOutcome,
+  AuditRecord,
+  PermissionContext,
+  PermissionCheckResult,
+  PermissionPolicy,
+  AuditEvent,
+  ComplianceReport,
+  SecurityAuditorConfig,
+  SecurityAuditorStats,
+} from './security-audit-types';
+
+// 导出远程配置类型
+export type {
+  RemoteConfigStatus,
+  RemoteConfigStatusEvent,
+  RemoteConfigProviderConfig,
+  RemoteConfigStats,
+} from './remote-config-types';
+
+// 导出 A/B 测试类型
+export type {
+  ExperimentStatus,
+  ExperimentVariant,
+  ExperimentDefinition,
+  VariantAssignment,
+  MetricObservation,
+  VariantMetricStats,
+  SignificanceResult,
+  ExperimentReport,
+  ABTestConfig,
+  ABTestStats,
+} from './abtest-types';
+
 // 导出稳定性监控类型
 export type {
   ErrorCaptureType,

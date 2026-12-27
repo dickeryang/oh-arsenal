@@ -61,6 +61,14 @@ export {
   gzipCompressor,
 } from './builtin-plugins';
 
+// 导出敏感数据保护插件
+export { createSensitiveDataPlugin } from './sensitive-data-plugin';
+export type {
+  RedactionStrategy,
+  SensitiveFieldRule,
+  SensitiveDataPluginConfig,
+} from './sensitive-data-plugin';
+
 // 导出类型定义
 export type {
   PersistAdapterType,
