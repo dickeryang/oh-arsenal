@@ -5,6 +5,7 @@ oh_modules/
 # 构建输出
 dist/
 build/
+.demo-dist/
 *.tsbuildinfo
 
 # 测试覆盖率

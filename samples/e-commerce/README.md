@@ -68,390 +68,158 @@
 
 ## 代码实现
 
-### 1. 定义依赖（oh-inject）
+完整实现见 [`repositories.ts`](./repositories.ts)、[`store.ts`](./store.ts) 与 [`index.ets`](./index.ets)。
+
+### 1. 定义依赖与仓储（oh-inject）
+
+`Container.register(key, factory, scope)` 注册单例仓储，`container.resolve<T>(key)` 获取实例：
 
 ```typescript
-import { Container, Provide, Inject } from '../../oh-inject/src';
+import { Container } from '../../../oh-inject/src';
 
-// 定义 ProductRepository
-@Provide('singleton')
-class ProductRepository {
-  async getProducts(): Promise<Product[]> {
-    // 模拟 API 调用
-    return [
-      { id: '1', name: 'iPhone 15', price: 6999, image: '...' },
-      { id: '2', name: 'MacBook Pro', price: 12999, image: '...' },
-      // ...
-    ];
-  }
-}
-
-// 定义 CartRepository
-@Provide('singleton')
-class CartRepository {
-  async saveCart(cart: CartItem[]): Promise<void> {
-    // 模拟保存
-    console.log('Cart saved:', cart);
-  }
-}
-
-// 定义 OrderRepository
-@Provide('singleton')
-class OrderRepository {
-  async createOrder(cart: CartItem[]): Promise<Order> {
-    // 模拟创建订单
-    return {
-      id: Date.now().toString(),
-      items: cart,
-      total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
-      createdAt: Date.now()
-    };
-  }
-}
-
-// 创建容器
-const container = new Container();
+export const container = new Container();
 container.register('productRepo', () => new ProductRepository(), 'singleton');
 container.register('cartRepo', () => new CartRepository(), 'singleton');
 container.register('orderRepo', () => new OrderRepository(), 'singleton');
 ```
 
-### 2. 定义 Store（oh-state）
+### 2. 创建事件总线（oh-bridge）
 
 ```typescript
-import { defineStore } from '../../oh-state/src';
-import { createPersistor } from '../../oh-persist/src';
+import { createEventBus } from '../../../oh-bridge/src';
 
-// 定义类型
-export interface Product {
-  id: string;
-  name: string;
-  price: number;
-  image: string;
+export const eventBus = createEventBus();
+export const productChannel = eventBus.channel<ProductEvents>('product');
+export const cartChannel = eventBus.channel<CartEvents>('cart');
+export const orderChannel = eventBus.channel<OrderEvents>('order');
+```
+
+### 3. 定义三个 Store（oh-state + oh-persist）
+
+所有 State 接口 `extends Record<string, unknown>`（满足 `DevTools.StoreLike`），
+事件接口 `extends Record<string, Record<string, any>>`（满足 `EventPayload`）。
+Store 间协作通过顶层模块函数与 `callAction` 完成：
+
+```typescript
+function publishCartUpdate(): void {
+  cartChannel.publish('cart:updated', {
+    itemCount: cartStore.getGetter('itemCount') as number,
+    totalPrice: cartStore.getGetter('totalPrice') as number,
+  });
 }
 
-export interface CartItem extends Product {
-  quantity: number;
-}
-
-export interface Order {
-  id: string;
-  items: CartItem[];
-  total: number;
-  createdAt: number;
-}
-
-// 创建持久化器
-const cartPersistor = createPersistor({
-  adapter: 'preferences',
-  key: 'cart_store',
-  strategy: 'lazy',
-  delay: 500,
-  version: 1
-});
-
-// 定义商品 Store
-export const productStore = defineStore('product', {
-  state: () => ({
-    products: [] as Product[],
-    loading: false,
-    error: null as string | null
-  }),
-  
-  actions: {
-    async fetchProducts() {
-      this.state.loading = true;
-      this.state.error = null;
-      
-      try {
-        const productRepo = container.resolve<ProductRepository>('productRepo');
-        const products = await productRepo.getProducts();
-        this.state.products = products;
-      } catch (error) {
-        this.state.error = error.message;
-      } finally {
-        this.state.loading = false;
-      }
-    }
-  },
-  
-  getters: {
-    featuredProducts() {
-      return this.state.products.slice(0, 3);
-    }
-  }
-});
-
-// 定义购物车 Store
-export const cartStore = defineStore('cart', {
-  state: () => ({
-    items: [] as CartItem[]
-  }),
-  
+export const cartStore = defineStore<CartState>('cart', {
+  state: () => ({ items: [] as CartItem[] }),
   actions: {
     addItem(product: Product) {
-      const existingItem = this.state.items.find(item => item.id === product.id);
-      if (existingItem) {
-        existingItem.quantity++;
-      } else {
-        this.state.items.push({ ...product, quantity: 1 });
-      }
-      this.persist();
-      
-      // 发布事件
-      this.publishEvent('cart:updated', { itemCount: this.state.items.length });
+      const existing = this.state.items.find((item) => item.id === product.id);
+      if (existing) { existing.quantity += 1; }
+      else { this.state.items.push({ ...product, quantity: 1 }); }
+      publishCartUpdate();
+      this.callAction('persistCart');
     },
-    
-    removeItem(productId: string) {
-      const index = this.state.items.findIndex(item => item.id === productId);
-      if (index !== -1) {
-        this.state.items.splice(index, 1);
-        this.persist();
-        
-        // 发布事件
-        this.publishEvent('cart:updated', { itemCount: this.state.items.length });
-      }
+    persistCart() {
+      const repo = container.resolve<CartRepository>('cartRepo');
+      void repo.saveCart(this.state.items.map((item) => ({ ...item })));
+      void this.persist();
     },
-    
-    clear() {
-      this.state.items = [];
-      this.persist();
-      
-      // 发布事件
-      this.publishEvent('cart:cleared', {});
-    },
-    
-    async persist() {
-      const cartRepo = container.resolve<CartRepository>('cartRepo');
-      await cartRepo.saveCart(this.state.items);
-      await cartPersistor.persist(this.state);
-    },
-    
-    publishEvent(eventName: string, payload: any) {
-      if (this.eventBus) {
-        this.eventBus.channel('cart').publish(eventName, payload);
-      }
-    }
+    async loadPersisted() { await this.load(); },
   },
-  
   getters: {
-    totalPrice() {
+    totalPrice(): number {
       return this.state.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     },
-    itemCount() {
+    itemCount(): number {
       return this.state.items.reduce((sum, item) => sum + item.quantity, 0);
-    }
-  }
+    },
+  },
+  persist: {
+    adapter: 'preferences',
+    key: 'cart_store',
+    strategy: 'lazy',
+    delay: 500,
+    version: 1,
+    persistor: (cfg) => createPersistor(cfg),
+  },
 });
 
-// 定义订单 Store
-export const orderStore = defineStore('order', {
-  state: () => ({
-    orders: [] as Order[],
-    loading: false
-  }),
-  
+export const orderStore = defineStore<OrderState>('order', {
+  state: () => ({ orders: [] as Order[], loading: false }),
   actions: {
     async createOrder() {
+      if (cartStore.getGetter('itemCount') === 0) { return null; }
       this.state.loading = true;
-      
       try {
-        const orderRepo = container.resolve<OrderRepository>('orderRepo');
-        const cartItems = cartStore.state.items;
-        const order = await orderRepo.createOrder(cartItems);
-        
-        this.state.orders.push(order);
-        
-        // 清空购物车
+        const repo = container.resolve<OrderRepository>('orderRepo');
+        const items = cartStore.state.items.map((item) => ({ ...item }));
+        const order = await repo.createOrder(items);
+        this.state.orders.unshift(order);
         cartStore.callAction('clear');
-        
-        // 发布事件
-        this.publishEvent('order:created', { order });
+        orderChannel.publish('order:created', { order });
+        return order;
       } finally {
         this.state.loading = false;
       }
     },
-    
-    publishEvent(eventName: string, payload: any) {
-      if (this.eventBus) {
-        this.eventBus.channel('order').publish(eventName, payload);
-      }
-    }
-  }
+  },
 });
+
+DevTools.registerContainer('main', container);
+DevTools.registerStore('product', productStore);
+DevTools.registerStore('cart', cartStore);
+DevTools.registerStore('order', orderStore);
+DevTools.registerEventBus('global', eventBus);
+DevTools.registerPersistor('cart', cartPersistor);
 ```
 
-### 3. 创建事件总线（oh-bridge）
+### 4. 创建组件（ArkUI）
+
+页面分别订阅三个 Store，并使用 `@Subscribe` 响应三个 Channel 的事件：
 
 ```typescript
-import { createEventBus } from '../../oh-bridge/src';
-
-// 创建事件总线
-export const eventBus = createEventBus();
-
-// 创建 channels
-export const productChannel = eventBus.channel('product');
-export const cartChannel = eventBus.channel('cart');
-export const orderChannel = eventBus.channel('order');
-```
-
-### 4. 创建组件
-
-```typescript
-import { UseStore } from '../../oh-state/src';
-import { Subscribe } from '../../oh-bridge/src';
-import { 
-  productStore, 
-  cartStore, 
-  orderStore,
-  productChannel,
-  cartChannel,
-  orderChannel,
-  Product,
-  CartItem 
-} from './store';
+import { Subscribe } from '../../../oh-bridge/src';
+import { productStore, cartStore, orderStore, cartChannel, orderChannel } from './store';
 
 @Entry
 @Component
 struct ECommerceHome {
-  @UseStore('product')
-  productStore: Store<any>;
-  
-  @UseStore('cart')
-  cartStore: Store<any>;
-  
-  @UseStore('order')
-  orderStore: Store<any>;
-  
-  aboutToAppear() {
-    // 加载商品数据
-    this.productStore.callAction('fetchProducts');
-    
-    // 加载购物车状态
-    this.loadPersistedCart();
+  @State products: Product[] = [];
+  @State cartItems: CartItem[] = [];
+  @State totalPrice: number = 0;
+  @State lastEvent: string = '';
+  private unsubscribers: Array<() => void> = [];
+
+  aboutToAppear(): void {
+    this.unsubscribers.push(
+      productStore.subscribe((state) => { this.products = state.products; }, { immediate: true }),
+      cartStore.subscribe((state) => {
+        this.cartItems = state.items;
+        this.totalPrice = cartStore.getGetter('totalPrice') as number;
+      }, { immediate: true }),
+    );
+    void productStore.callAction('fetchProducts');
+    void cartStore.callAction('loadPersisted');
   }
-  
-  async loadPersistedCart() {
-    const state = await cartPersistor.load();
-    if (state) {
-      this.cartStore.state.items = state.items;
-    }
+
+  aboutToDisappear(): void {
+    this.unsubscribers.forEach((fn) => fn());
+    this.unsubscribers = [];
   }
-  
-  // 订阅购物车更新事件
+
   @Subscribe(cartChannel, 'cart:updated')
-  onCartUpdated(event: { itemCount: number }) {
-    console.log('Cart updated:', event.itemCount);
-    // 更新 UI
+  onCartUpdated(event: { itemCount: number; totalPrice: number }) {
+    this.lastEvent = `购物车更新: ${event.itemCount} 件 / ¥${event.totalPrice}`;
   }
-  
-  // 订阅订单创建事件
+
   @Subscribe(orderChannel, 'order:created')
   onOrderCreated(event: { order: Order }) {
-    console.log('Order created:', event.order.id);
-    // 显示订单详情
+    this.lastEvent = `订单已创建: ${event.order.id}`;
   }
-  
+
   build() {
-    Column({ space: 20 }) {
-      // 顶部栏
-      Row {
-        Text('电商首页')
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .layoutWeight(1)
-        
-        // 购物车图标
-        Stack {
-          Badge({
-            count: this.cartStore.getGetter('itemCount'),
-            position: BadgePosition.RightTop
-          }) {
-            Image($r('app.media.cart'))
-              .width(24)
-              .height(24)
-          }
-        }
-        .onClick(() => {
-          // 跳转到购物车页面
-        })
-      }
-      .width('100%')
-      .padding(10)
-      
-      // 轮播图
-      Swiper {
-        ForEach(this.productStore.getGetter('featuredProducts'), (product: Product) => {
-          Image(product.image)
-            .width('100%')
-            .height(200)
-            .borderRadius(8)
-        })
-      }
-      .height(200)
-      .width('100%')
-      .indicator(true)
-      
-      // 商品列表
-      Text('热门商品')
-        .fontSize(18)
-        .fontWeight(FontWeight.Bold)
-        .width('100%')
-      
-      List({ space: 10 }) {
-        ForEach(this.productStore.state.products, (product: Product) => {
-          ListItem() {
-            Row({ space: 10 }) {
-              Image(product.image)
-                .width(80)
-                .height(80)
-                .borderRadius(8)
-              
-              Column({ space: 5 }) {
-                Text(product.name)
-                  .fontSize(16)
-                  .fontWeight(FontWeight.Bold)
-                  .layoutWeight(1)
-                
-                Text(`¥${product.price}`)
-                  .fontSize(14)
-                  .fontColor('#FA2A2D')
-                
-                Button('加入购物车')
-                  .fontSize(12)
-                  .onClick(() => {
-                    this.cartStore.callAction('addItem', product);
-                  })
-              }
-              .layoutWeight(1)
-            }
-            .padding(10)
-            .backgroundColor('#F5F5F5')
-            .borderRadius(8)
-          }
-        }
-      }
-      .layoutWeight(1)
-      
-      // 底部结算栏
-      Row {
-        Text(`总计: ¥${this.cartStore.getGetter('totalPrice')}`)
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .layoutWeight(1)
-        
-        Button('结算')
-          .enabled(this.cartStore.getGetter('itemCount') > 0)
-          .onClick(async () => {
-            await this.orderStore.callAction('createOrder');
-          })
-      }
-      .width('100%')
-      .padding(10)
-      .backgroundColor('#FFFFFF')
-    }
-    .width('100%')
-    .height('100%')
+    // 轮播使用 productStore.getGetter('featuredProducts')
+    // 商品列表点击调用 cartStore.callAction('addItem', product)
+    // 购物车支持 updateQuantity / removeItem，结算调用 orderStore.callAction('createOrder')
   }
 }
 ```
@@ -480,6 +248,13 @@ hdc install build/default/outputs/default/entry-default.hap
 hdc shell aa start -a EntryAbility -b com.example.ecommerce
 ```
 
+### Node 环境验证示例逻辑
+
+```bash
+node node_modules/typescript/bin/tsc -p samples/tsconfig.json
+node .demo-dist/samples/verify-demos.js
+```
+
 ---
 
 ## 核心概念
@@ -487,8 +262,8 @@ hdc shell aa start -a EntryAbility -b com.example.ecommerce
 ### 依赖注入
 
 - **Container**：管理所有依赖
-- **Provider**：定义依赖的工厂函数
-- **Inject**：注入依赖到组件
+- **register(key, factory, scope)**：注册依赖工厂（`singleton` / `transient`）
+- **resolve<T>(key)**：按 key 获取依赖实例
 
 ### 状态管理
 
@@ -521,8 +296,8 @@ const productRepo = container.resolve<ProductRepository>('productRepo');
 
 ```typescript
 @Subscribe(cartChannel, 'cart:updated')
-onCartUpdated(event: { itemCount: number }) {
-  // 更新 UI
+onCartUpdated(event: { itemCount: number; totalPrice: number }) {
+  this.totalPrice = event.totalPrice;
 }
 ```
 
@@ -530,7 +305,7 @@ onCartUpdated(event: { itemCount: number }) {
 
 ```typescript
 getters: {
-  totalPrice() {
+  totalPrice(): number {
     return this.state.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   }
 }
@@ -542,10 +317,18 @@ getters: {
 actions: {
   addItem(product: Product) {
     // ...
-    this.persist();
-  }
+    this.callAction('persistCart');
+  },
+  persistCart() {
+    const repo = container.resolve<CartRepository>('cartRepo');
+    void repo.saveCart(this.state.items.map((item) => ({ ...item })));
+    void this.persist();
+  },
 }
 ```
+
+> Store 的 actions 中调用自定义方法需使用 `this.callAction('name', ...args)`，
+> 直接 `this.someMethod()` 会失败，因为未绑定自定义方法。
 
 ---
 

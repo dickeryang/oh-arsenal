@@ -39,118 +39,87 @@
 
 ### 1. 定义 Store
 
+完整实现见 [`store.ts`](./store.ts) 与 [`index.ets`](./index.ets)。
+
 ```typescript
 import { defineStore } from '../../oh-state/src';
 import { createPersistor } from '../../oh-persist/src';
+import { DevTools } from '../../oh-devtools/src';
 
-// 创建持久化器
-const counterPersistor = createPersistor({
+export interface CounterState extends Record<string, unknown> {
+  count: number;
+}
+
+export const counterPersistor = createPersistor({
   adapter: 'preferences',
   key: 'counter_store',
   strategy: 'lazy',
-  delay: 500
+  delay: 500,
+  version: 1,
 });
 
-// 定义计数器 Store
-export const counterStore = defineStore('counter', {
-  state: () => ({
-    count: 0
-  }),
-  
+export const counterStore = defineStore<CounterState>('counter', {
+  state: () => ({ count: 0 }),
   actions: {
-    increment() {
-      this.state.count++;
-      this.persist();
-    },
-    
-    decrement() {
-      this.state.count--;
-      this.persist();
-    },
-    
-    reset() {
-      this.state.count = 0;
-      this.persist();
-    },
-    
-    async persist() {
-      await counterPersistor.persist(this.state);
-    }
-  }
+    increment() { this.state.count++; void this.persist(); },
+    decrement() { this.state.count--; void this.persist(); },
+    reset() { this.state.count = 0; void this.persist(); },
+    async loadPersisted() { await this.load(); },
+  },
+  getters: {
+    isPositive() { return this.state.count > 0; },
+    isNegative() { return this.state.count < 0; },
+    double() { return this.state.count * 2; },
+  },
+  persist: {
+    adapter: 'preferences',
+    key: 'counter_store',
+    strategy: 'lazy',
+    delay: 500,
+    version: 1,
+    persistor: (cfg) => createPersistor(cfg),
+  },
+  history: { maxSize: 50 },
 });
+
+DevTools.registerStore('counter', counterStore);
+DevTools.registerPersistor('counter', counterPersistor);
 ```
+
+> `PersistConfig.persistor` 是注入真实持久化器的关键；未注入时 `store.persist()` 仅输出日志。
+> actions/getters 中通过 `this.state` 访问状态；当前源码没有导出 `@UseStore` 装饰器。
 
 ### 2. 创建组件
 
+通过 `store.subscribe(..., { immediate: true })` 将状态同步到 `@State`，并在组件销毁时取消订阅：
+
 ```typescript
-import { UseStore } from '../../oh-state/src';
 import { counterStore } from './store';
+import { DevToolsPanel } from '../devtools-panel/DevToolsPanel';
 
 @Entry
 @Component
-struct CounterApp {
-  @UseStore('counter')
-  counterStore: Store<any>;
-  
-  aboutToAppear() {
-    // 加载持久化状态
-    this.loadPersistedState();
+struct CounterPage {
+  @State count: number = 0;
+  @State showDevTools: boolean = false;
+  private unsubscribe: (() => void) | null = null;
+
+  aboutToAppear(): void {
+    this.unsubscribe = counterStore.subscribe((state) => {
+      this.count = state.count;
+    }, { immediate: true });
+    void counterStore.callAction('loadPersisted');
   }
-  
-  async loadPersistedState() {
-    const state = await counterPersistor.load();
-    if (state) {
-      this.counterStore.state.count = state.count;
-    }
+
+  aboutToDisappear(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
   }
-  
+
   build() {
-    Column({ space: 20 }) {
-      // 显示计数
-      Text(`${this.counterStore.state.count}`)
-        .fontSize(60)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.counterStore.state.count > 0 ? '#007DFF' : 
-                   this.counterStore.state.count < 0 ? '#FA2A2D' : '#182431')
-      
-      // 控制按钮
-      Row({ space: 20 }) {
-        Button('-')
-          .fontSize(30)
-          .width(60)
-          .height(60)
-          .onClick(() => {
-            this.counterStore.callAction('decrement');
-          })
-        
-        Button('0')
-          .fontSize(20)
-          .width(60)
-          .height(60)
-          .backgroundColor('#E5E5E5')
-          .fontColor('#182431')
-          .onClick(() => {
-            this.counterStore.callAction('reset');
-          })
-        
-        Button('+')
-          .fontSize(30)
-          .width(60)
-          .height(60)
-          .onClick(() => {
-            this.counterStore.callAction('increment');
-          })
-      }
-      
-      // 说明文本
-      Text('使用 OH-Arsenal 状态管理和持久化')
-        .fontSize(14)
-        .fontColor('#999999')
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .padding(20)
+    // 按钮分别调用 counterStore.callAction('increment' / 'decrement' / 'reset')
+    // 撤销/重做调用 counterStore.undo() / counterStore.redo()
+    // 调试面板通过 this.showDevTools 条件渲染 DevToolsPanel()
   }
 }
 ```
@@ -179,6 +148,15 @@ hdc install build/default/outputs/default/entry-default.hap
 hdc shell aa start -a EntryAbility -b com.example.counter
 ```
 
+### Node 环境验证示例逻辑
+
+无需 DevEco Studio / 模拟器即可运行三个示例的完整逻辑验证：
+
+```bash
+node node_modules/typescript/bin/tsc -p samples/tsconfig.json
+node .demo-dist/samples/verify-demos.js
+```
+
 ---
 
 ## 核心概念
@@ -203,28 +181,39 @@ hdc shell aa start -a EntryAbility -b com.example.counter
 
 ## 最佳实践
 
-### 1. 及时加载持久化状态
+### 1. 及时加载持久化状态并释放订阅
 
 ```typescript
-aboutToAppear() {
-  this.loadPersistedState();
+aboutToAppear(): void {
+  this.unsubscribe = counterStore.subscribe((state) => {
+    this.count = state.count;
+  }, { immediate: true });
+  void counterStore.callAction('loadPersisted');
+}
+
+aboutToDisappear(): void {
+  this.unsubscribe?.();
 }
 ```
 
-### 2. 使用延迟持久化
+### 2. 使用延迟持久化并注入 persistor
 
 ```typescript
-const counterPersistor = createPersistor({
+persist: {
+  adapter: 'preferences',
+  key: 'counter_store',
   strategy: 'lazy',
-  delay: 500
-});
+  delay: 500,
+  version: 1,
+  persistor: (cfg) => createPersistor(cfg),
+}
 ```
 
 ### 3. 响应式 UI
 
 ```typescript
-Text(`${this.counterStore.state.count}`)
-  .fontColor(this.counterStore.state.count > 0 ? '#007DFF' : '#182431')
+Text(`${this.count}`)
+  .fontColor(this.count > 0 ? '#007DFF' : '#182431')
 ```
 
 ---

@@ -45,11 +45,18 @@
 
 ### 1. 定义 Store
 
+完整实现见 [`store.ts`](./store.ts) 与 [`index.ets`](./index.ets)。
+
+### 1. 定义事件总线与 Store
+
+类型化 Channel 由 `eventBus.channel<TEvents>('todo')` 创建；Store 的 actions 直接调用 `todoChannel.publish(...)` 发布事件，不需要 `this.publishEvent` / `this.eventBus` 等非真实 API。
+
 ```typescript
 import { defineStore } from '../../oh-state/src';
+import { createEventBus } from '../../oh-bridge/src';
 import { createPersistor } from '../../oh-persist/src';
+import { DevTools } from '../../oh-devtools/src';
 
-// 定义待办事项类型
 export interface Todo {
   id: string;
   text: string;
@@ -57,251 +64,139 @@ export interface Todo {
   createdAt: number;
 }
 
-// 创建持久化器
-const todoPersistor = createPersistor({
+export type TodoFilter = 'all' | 'active' | 'completed';
+
+export interface TodoState extends Record<string, unknown> {
+  items: Todo[];
+  filter: TodoFilter;
+  loading: boolean;
+}
+
+export interface TodoEvents extends Record<string, Record<string, any>> {
+  'todo:added': { todo: Todo };
+  'todo:toggled': { todo: Todo };
+  'todo:removed': { id: string };
+}
+
+export const eventBus = createEventBus();
+export const todoChannel = eventBus.channel<TodoEvents>('todo');
+
+export const todoPersistor = createPersistor({
   adapter: 'preferences',
   key: 'todo_store',
   strategy: 'lazy',
   delay: 500,
-  version: 1
+  version: 1,
 });
 
-// 定义待办清单 Store
-export const todoStore = defineStore('todo', {
-  state: () => ({
-    items: [] as Todo[],
-    filter: 'all' as 'all' | 'active' | 'completed',
-    loading: false
-  }),
-  
+export const todoStore = defineStore<TodoState>('todo', {
+  state: () => ({ items: [], filter: 'all' as TodoFilter, loading: false }),
   actions: {
     addItem(text: string) {
-      const todo: Todo = {
-        id: Date.now().toString(),
-        text,
-        done: false,
-        createdAt: Date.now()
-      };
-      this.state.items.push(todo);
-      this.persist();
-      
-      // 发布事件
-      this.publishEvent('todo:added', { todo });
+      const trimmed = text.trim();
+      if (!trimmed) { return; }
+      const todo: Todo = { id: `todo_${Date.now()}`, text: trimmed, done: false, createdAt: Date.now() };
+      this.state.items.unshift(todo);
+      todoChannel.publish('todo:added', { todo });
+      void this.persist();
     },
-    
     toggleItem(id: string) {
-      const todo = this.state.items.find(t => t.id === id);
-      if (todo) {
-        todo.done = !todo.done;
-        this.persist();
-        
-        // 发布事件
-        this.publishEvent('todo:toggled', { todo });
-      }
+      const todo = this.state.items.find((item) => item.id === id);
+      if (!todo) { return; }
+      todo.done = !todo.done;
+      todoChannel.publish('todo:toggled', { todo });
+      void this.persist();
     },
-    
     removeItem(id: string) {
-      const index = this.state.items.findIndex(t => t.id === id);
-      if (index !== -1) {
-        this.state.items.splice(index, 1);
-        this.persist();
-        
-        // 发布事件
-        this.publishEvent('todo:removed', { id });
-      }
+      const index = this.state.items.findIndex((item) => item.id === id);
+      if (index === -1) { return; }
+      this.state.items.splice(index, 1);
+      todoChannel.publish('todo:removed', { id });
+      void this.persist();
     },
-    
-    setFilter(filter: 'all' | 'active' | 'completed') {
+    setFilter(filter: TodoFilter) {
       this.state.filter = filter;
+      void this.persist();
     },
-    
-    async persist() {
-      await todoPersistor.persist(this.state);
+    clearCompleted() {
+      const remaining = this.state.items.filter((item) => !item.done);
+      this.state.items.forEach((item) => {
+        if (item.done) { todoChannel.publish('todo:removed', { id: item.id }); }
+      });
+      this.state.items = remaining;
+      void this.persist();
     },
-    
-    publishEvent(eventName: string, payload: any) {
-      // 使用事件总线发布事件
-      if (this.eventBus) {
-        this.eventBus.channel('todo').publish(eventName, payload);
-      }
-    }
+    async loadPersisted() {
+      this.state.loading = true;
+      try { await this.load(); } finally { this.state.loading = false; }
+    },
   },
-  
   getters: {
-    filteredItems() {
+    filteredItems(): Todo[] {
       switch (this.state.filter) {
-        case 'active':
-          return this.state.items.filter(i => !i.done);
-        case 'completed':
-          return this.state.items.filter(i => i.done);
-        default:
-          return this.state.items;
+        case 'active': return this.state.items.filter((item) => !item.done);
+        case 'completed': return this.state.items.filter((item) => item.done);
+        default: return this.state.items.slice();
       }
     },
-    activeCount() {
-      return this.state.items.filter(i => !i.done).length;
-    },
-    completedCount() {
-      return this.state.items.filter(i => i.done).length;
-    }
-  }
+    activeCount(): number { return this.state.items.filter((item) => !item.done).length; },
+    completedCount(): number { return this.state.items.filter((item) => item.done).length; },
+    totalCount(): number { return this.state.items.length; },
+  },
+  persist: {
+    adapter: 'preferences',
+    key: 'todo_store',
+    strategy: 'lazy',
+    delay: 500,
+    version: 1,
+    persistor: (cfg) => createPersistor(cfg),
+  },
+  history: { maxSize: 50 },
 });
+
+DevTools.registerStore('todo', todoStore);
+DevTools.registerEventBus('todo', eventBus);
+DevTools.registerPersistor('todo', todoPersistor);
 ```
 
-### 2. 创建事件总线
+### 2. 创建组件
+
+页面通过 `todoStore.subscribe` 同步 `@State`，通过 `@Subscribe(todoChannel, 'todo:added')` 等装饰器响应事件：
 
 ```typescript
-import { createEventBus } from '../../oh-bridge/src';
-
-// 创建事件总线
-export const eventBus = createEventBus();
-
-// 创建 todo channel
-export const todoChannel = eventBus.channel('todo');
-```
-
-### 3. 创建组件
-
-```typescript
-import { UseStore } from '../../oh-state/src';
 import { Subscribe } from '../../oh-bridge/src';
-import { todoStore, todoChannel, Todo } from './store';
+import { todoStore, todoChannel, type Todo } from './store';
 
 @Entry
 @Component
-struct TodoListApp {
-  @UseStore('todo')
-  todoStore: Store<any>;
-  
-  @State
-  newTodoText: string = '';
-  
-  aboutToAppear() {
-    // 加载持久化状态
-    this.loadPersistedState();
+struct TodoListPage {
+  @State items: Todo[] = [];
+  @State filter: string = 'all';
+  @State lastEvent: string = '';
+  private unsubscribe: (() => void) | null = null;
+
+  aboutToAppear(): void {
+    this.unsubscribe = todoStore.subscribe((state) => {
+      this.items = todoStore.getGetter('filteredItems') as Todo[];
+      this.filter = state.filter;
+    }, { immediate: true });
+    void todoStore.callAction('loadPersisted');
   }
-  
-  async loadPersistedState() {
-    const state = await todoPersistor.load();
-    if (state) {
-      this.todoStore.state.items = state.items;
-      this.todoStore.state.filter = state.filter;
-    }
+
+  aboutToDisappear(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
   }
-  
-  // 订阅事件
+
   @Subscribe(todoChannel, 'todo:added')
   onTodoAdded(event: { todo: Todo }) {
-    console.log('Todo added:', event.todo.text);
+    this.lastEvent = `已添加: ${event.todo.text}`;
   }
-  
-  @Subscribe(todoChannel, 'todo:toggled')
-  onTodoToggled(event: { todo: Todo }) {
-    console.log('Todo toggled:', event.todo.done);
-  }
-  
+
   build() {
-    Column({ space: 20 }) {
-      // 标题
-      Text('待办清单')
-        .fontSize(24)
-        .fontWeight(FontWeight.Bold)
-      
-      // 统计信息
-      Row({ space: 20 }) {
-        Text(`总计: ${this.todoStore.state.items.length}`)
-        Text(`活跃: ${this.todoStore.getGetter('activeCount')}`)
-        Text(`完成: ${this.todoStore.getGetter('completedCount')}`)
-      }
-      .fontSize(14)
-      .fontColor('#666666')
-      
-      // 输入框
-      Row({ space: 10 }) {
-        TextInput({
-          placeholder: '输入待办事项...',
-          text: this.newTodoText
-        })
-          .layoutWeight(1)
-          .onChange((value) => {
-            this.newTodoText = value;
-          })
-        
-        Button('添加')
-          .onClick(() => {
-            if (this.newTodoText.trim()) {
-              this.todoStore.callAction('addItem', this.newTodoText.trim());
-              this.newTodoText = '';
-            }
-          })
-      }
-      
-      // 筛选按钮
-      Row({ space: 10 }) {
-        Button('全部')
-          .backgroundColor(this.todoStore.state.filter === 'all' ? '#007DFF' : '#E5E5E5')
-          .fontColor(this.todoStore.state.filter === 'all' ? '#FFFFFF' : '#182431')
-          .onClick(() => {
-            this.todoStore.callAction('setFilter', 'all');
-          })
-        
-        Button('活跃')
-          .backgroundColor(this.todoStore.state.filter === 'active' ? '#007DFF' : '#E5E5E5')
-          .fontColor(this.todoStore.state.filter === 'active' ? '#FFFFFF' : '#182431')
-          .onClick(() => {
-            this.todoStore.callAction('setFilter', 'active');
-          })
-        
-        Button('完成')
-          .backgroundColor(this.todoStore.state.filter === 'completed' ? '#007DFF' : '#E5E5E5')
-          .fontColor(this.todoStore.state.filter === 'completed' ? '#FFFFFF' : '#182431')
-          .onClick(() => {
-            this.todoStore.callAction('setFilter', 'completed');
-          })
-      }
-      
-      // 待办列表
-      List({ space: 10 }) {
-        ForEach(this.todoStore.getGetter('filteredItems'), (todo: Todo) => {
-          ListItem() {
-            Row({ space: 10 }) {
-              // 复选框
-              Checkbox()
-                .select(todo.done)
-                .onChange((checked) => {
-                  this.todoStore.callAction('toggleItem', todo.id);
-                })
-              
-              // 文本
-              Text(todo.text)
-                .fontSize(16)
-                .fontColor(todo.done ? '#999999' : '#182431')
-                .decoration({
-                  type: TextDecorationType.LineThrough,
-                  color: '#999999'
-                })
-                .layoutWeight(1)
-              
-              // 删除按钮
-              Button('删除')
-                .fontSize(12)
-                .backgroundColor('#FA2A2D')
-                .onClick(() => {
-                  this.todoStore.callAction('removeItem', todo.id);
-                })
-            }
-            .padding(10)
-            .backgroundColor('#F5F5F5')
-            .borderRadius(8)
-          }
-        }
-      }
-      .layoutWeight(1)
-      .width('100%')
-    }
-    .width('100%')
-    .height('100%')
-    .padding(20)
+    // TextInput + Button('添加') 调用 todoStore.callAction('addItem', ...)
+    // 筛选按钮调用 todoStore.callAction('setFilter', 'all' | 'active' | 'completed')
+    // 列表项调用 toggleItem / removeItem，底部按钮调用 clearCompleted
   }
 }
 ```
@@ -328,6 +223,13 @@ hdc install build/default/outputs/default/entry-default.hap
 
 # 启动应用
 hdc shell aa start -a EntryAbility -b com.example.todolist
+```
+
+### Node 环境验证示例逻辑
+
+```bash
+node node_modules/typescript/bin/tsc -p samples/tsconfig.json
+node .demo-dist/samples/verify-demos.js
 ```
 
 ---
@@ -384,10 +286,13 @@ onTodoAdded(event: { todo: Todo }) {
 actions: {
   addItem(text: string) {
     // ...
-    this.persist();
+    void this.persist();
   }
 }
 ```
+
+> 更新持久化状态后若要重新加载，应通过 `todoStore.callAction('loadPersisted')`；
+> `Store` 的 actions 中只能调用 Store 自带方法，自定义方法不会被绑定到 `this`。
 
 ---
 

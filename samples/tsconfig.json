@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2020"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "experimentalDecorators": true,
+    "outDir": "../.demo-dist",
+    "rootDir": "..",
+    "types": ["node"]
+  },
+  "include": [
+    "**/*.ts",
+    "../oh-core/src/**/*.ts",
+    "../oh-state/src/**/*.ts",
+    "../oh-bridge/src/**/*.ts",
+    "../oh-persist/src/**/*.ts",
+    "../oh-inject/src/**/*.ts",
+    "../oh-devtools/src/**/*.ts"
+  ]
+}
