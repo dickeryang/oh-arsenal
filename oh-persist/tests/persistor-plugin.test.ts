@@ -1,4 +1,5 @@
 import { Persistor } from '../src/persistor';
+import { AdapterFactory } from '../src/adapter';
 import { PluginManager } from '../src/plugin-manager';
 import { createFieldFilterPlugin, createMigrationPlugin, createEncryptPlugin, createDebouncePlugin } from '../src/builtin-plugins';
 import type { PersistConfig } from '../src/types';
@@ -157,6 +158,37 @@ describe('Persistor 插件管道集成', () => {
       await persistor.persist({ data: 'round-trip-test' });
       const loaded = await persistor.load();
       expect(loaded).toHaveProperty('data', 'round-trip-test');
+    });
+
+    it('should keep built-in encryption active when non-crypto plugins are configured', async () => {
+      const raw = new Map<string, string | Uint8Array>();
+      AdapterFactory.register('custom', {
+        async set(k, v) { raw.set(k, v); },
+        async get(k) { return raw.get(k) ?? null; },
+        async delete(k) { raw.delete(k); },
+        async has(k) { return raw.has(k); },
+        async clear() { raw.clear(); },
+      });
+      try {
+        const persistor = new Persistor({
+          ...baseConfig,
+          adapter: 'custom',
+          key: 'builtin_enc_with_plugins',
+          encrypt: true,
+          encryptionKey: 'k1',
+          cipher: {
+            encrypt: (data) => `ENC:${String(data)}`,
+            decrypt: (data) => String(data).replace(/^ENC:/, ''),
+          },
+          plugins: [createFieldFilterPlugin({ omit: ['temp'] })],
+        });
+
+        await persistor.persist({ name: 'alice', token: 'super-secret', temp: 99 });
+        expect(String(raw.get('builtin_enc_with_plugins'))).toBe('ENC:{"name":"alice","token":"super-secret"}');
+        expect(await persistor.load()).toEqual({ name: 'alice', token: 'super-secret' });
+      } finally {
+        AdapterFactory.clear();
+      }
     });
   });
 

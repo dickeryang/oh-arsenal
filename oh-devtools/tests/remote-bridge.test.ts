@@ -141,4 +141,16 @@ describe('DevToolsRemoteBridge', () => {
     transport.receive(request(7, 'DevTools.getInfo'));
     expect(transport.sent).toHaveLength(1);
   });
+
+  it('should return internal error when registry dispatch throws', () => {
+    const faulty = new DevToolsRemoteBridge(transport, {
+      snapshot: () => { throw new Error('snapshot boom'); },
+      getHistory: () => [],
+      clearHistory: () => {},
+    });
+    const response = JSON.parse(faulty.handleMessage(request(8, 'DevTools.getSnapshot'))!) as DevToolsRpcResponse;
+    expect(response.id).toBe(8);
+    expect(response.error?.code).toBe(RPC_ERROR.INTERNAL_ERROR);
+    expect(response.error?.message).toBe('snapshot boom');
+  });
 });

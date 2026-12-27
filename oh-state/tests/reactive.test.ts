@@ -208,4 +208,41 @@ describe('ReactiveState', () => {
       }, 10);
     });
   });
+
+  describe('delete / has / ownKeys', () => {
+    it('should notify onChange and effects on deleteProperty and track "in" operator', async () => {
+      const reactive = new ReactiveState<Record<string, number>>({ a: 1, b: 2 });
+      const proxy = reactive.getProxy();
+      const changed: string[] = [];
+      const off = reactive.onChange((prop) => changed.push(prop));
+
+      const seen: boolean[] = [];
+      reactive.startTracking(() => {
+        seen.push('a' in proxy);
+      });
+      reactive.stopTracking();
+
+      delete proxy.a;
+      expect(changed).toEqual(['a']);
+      expect('a' in proxy).toBe(false);
+      expect(Object.keys(proxy)).toEqual(['b']);
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      // deleteProperty 触发 'a' 的依赖通知；startTracking 已执行过一次（true）
+      expect(seen).toEqual([true, false]);
+
+      off();
+      delete proxy.b;
+      expect(changed).toEqual(['a']);
+    });
+
+    it('should isolate listener errors from other change listeners', () => {
+      const reactive = new ReactiveState({ count: 0 });
+      const received: string[] = [];
+      reactive.onChange(() => { throw new Error('listener boom'); });
+      reactive.onChange((prop) => received.push(prop));
+      reactive.getProxy().count = 1;
+      expect(received).toEqual(['count']);
+    });
+  });
 });

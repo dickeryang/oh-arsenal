@@ -154,14 +154,34 @@ export interface PersistCipher {
  *
  * 注意：base64 是编码非加密，仅防肉眼直接读取；生产环境请注入真实 cipher。
  */
+/** 二进制安全的 base64 编码（分块避免大数组展开导致栈溢出） */
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/** base64 → 原始字节（保留 0x80-0xFF，不做 UTF-8 解码） */
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export const base64Cipher: PersistCipher = {
   encrypt: (data: string | Uint8Array): string => {
-    const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
-    return btoa(str);
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    return bytesToBase64(bytes);
   },
   decrypt: (data: string | Uint8Array): string => {
     const str = typeof data === 'string' ? data : new TextDecoder().decode(data);
-    return atob(str);
+    return new TextDecoder().decode(base64ToBytes(str));
   },
 };
 
@@ -245,19 +265,30 @@ export interface PersistCompressor {
  * 调用方应捕获并降级为不压缩。生产环境推荐注入 zstd/lz4 等原生压缩。
  */
 export const gzipCompressor: PersistCompressor = {
-  compress: async (data: string): Promise<Uint8Array> => {
+  // 输出 base64 ASCII 字符串而非原始 Uint8Array：与下游 base64Cipher/TextDecoder 组合时不丢失二进制字节
+  compress: async (data: string): Promise<string> => {
     if (typeof CompressionStream === 'undefined') {
       throw new Error('CompressionStream not available in this environment');
     }
     const stream = new Response(data).body!.pipeThrough(new CompressionStream('gzip'));
     const buf = await new Response(stream).arrayBuffer();
-    return new Uint8Array(buf);
+    return bytesToBase64(new Uint8Array(buf));
   },
   decompress: async (data: string | Uint8Array): Promise<string> => {
     if (typeof DecompressionStream === 'undefined') {
       throw new Error('DecompressionStream not available in this environment');
     }
-    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    let bytes: Uint8Array;
+    if (typeof data === 'string') {
+      try {
+        bytes = base64ToBytes(data);
+      } catch {
+        // 兼容旧版直接以二进制字符串存储的数据
+        bytes = new TextEncoder().encode(data);
+      }
+    } else {
+      bytes = data;
+    }
     const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
     return new Response(stream).text();
   },

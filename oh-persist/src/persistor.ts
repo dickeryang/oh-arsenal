@@ -141,14 +141,14 @@ export class Persistor {
         }
       }
       
-      // 加密：优先插件（可注入真实 cipher），否则内置 encrypt（config.encrypt 时）
-      if (this.pluginManager) {
-        const encryptPlugins = this.pluginManager.findByCapability('encryptSerialized');
-        for (const plugin of encryptPlugins) {
-          const encryptFn = plugin.encryptSerialized as (data: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
-          serialized = await encryptFn(serialized);
-        }
-      } else if (this.config.encrypt && this.config.encryptionKey) {
+      // 加密：encryptSerialized 插件优先于内置 encrypt（config.encrypt/cipher）；
+      // 但仅配置非加密插件（脱敏/过滤/迁移）时不能跳过内置加密。
+      const encryptPlugins = this.pluginManager?.findByCapability('encryptSerialized') ?? [];
+      for (const plugin of encryptPlugins) {
+        const encryptFn = plugin.encryptSerialized as (data: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+        serialized = await encryptFn(serialized);
+      }
+      if (encryptPlugins.length === 0 && this.config.encrypt && this.config.encryptionKey) {
         serialized = await this.encrypt(serialized);
       }
       
@@ -243,21 +243,21 @@ export class Persistor {
         return null;
       }
       
-      // 解密/解压：优先插件（与 persist 逆向：先解密后解压），否则内置 decrypt
+      // 解密/解压：与 persist 对称——encryptSerialized 插件优先时跳过内置 decrypt；
+      // 否则先内置 decrypt，再执行插件解密与解压。
       let currentData = data;
-      if (this.pluginManager) {
-        const decryptPlugins = this.pluginManager.findByCapability('decryptSerialized');
-        for (const plugin of decryptPlugins) {
-          const decryptFn = plugin.decryptSerialized as (d: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
-          currentData = await decryptFn(currentData);
-        }
-        const decompressPlugins = this.pluginManager.findByCapability('decompressSerialized');
-        for (const plugin of decompressPlugins) {
-          const decompressFn = plugin.decompressSerialized as (d: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
-          currentData = await decompressFn(currentData);
-        }
-      } else if (this.config.encrypt && this.config.encryptionKey) {
+      const decryptPlugins = this.pluginManager?.findByCapability('decryptSerialized') ?? [];
+      if (decryptPlugins.length === 0 && this.config.encrypt && this.config.encryptionKey) {
         currentData = await this.decrypt(currentData);
+      }
+      for (const plugin of decryptPlugins) {
+        const decryptFn = plugin.decryptSerialized as (d: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+        currentData = await decryptFn(currentData);
+      }
+      const decompressPlugins = this.pluginManager?.findByCapability('decompressSerialized') ?? [];
+      for (const plugin of decompressPlugins) {
+        const decompressFn = plugin.decompressSerialized as (d: string | Uint8Array) => Promise<string | Uint8Array> | string | Uint8Array;
+        currentData = await decompressFn(currentData);
       }
       
       // 反序列化
@@ -373,14 +373,23 @@ export class Persistor {
    * 清除持久化数据
    */
   async clear(): Promise<void> {
+    // 取消尚未触发的延迟持久化，避免 clear 后旧数据重新落盘
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+
     try {
+      const deleteAll = async (): Promise<void> => {
+        await this.adapter.delete(this.config.key);
+        // 同步清理版本元数据伴生键，避免后续读取触发过期版本迁移
+        await this.adapter.delete(`${this.config.key}:__meta__`);
+      };
       // 注入 profiler 时计时：operation 格式 clear:<key>
       if (this.config.profiler) {
-        await this.config.profiler.time(`clear:${this.config.key}`, 'persist', () =>
-          this.adapter.delete(this.config.key)
-        );
+        await this.config.profiler.time(`clear:${this.config.key}`, 'persist', deleteAll);
       } else {
-        await this.adapter.delete(this.config.key);
+        await deleteAll();
       }
       
       // 更新统计
@@ -441,6 +450,7 @@ export class Persistor {
     
     // 设置新的定时器
     this.timer = setTimeout(() => {
+      this.timer = undefined;
       this.persist(state, true).catch(error => {
         Logger.error('persist', 'Delayed persist failed:', error);
       });

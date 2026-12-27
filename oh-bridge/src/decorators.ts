@@ -60,12 +60,14 @@ const subscriptionManager = new ComponentSubscriptionManager();
 
 interface TargetDecoratorState {
   componentId: string;
-  instance?: unknown;
+  /** 该原型下所有活跃组件实例；事件逐个分发到各实例，避免多实例互相覆盖 */
+  instances: Set<object>;
 }
 
 /** 每个类原型共享一份装饰器状态（同一组件的所有 @Subscribe 共用一个 componentId） */
 const targetStates = new WeakMap<object, TargetDecoratorState>();
-const lifecycleWrapped = new WeakSet<object>();
+const appearWrapped = new WeakSet<object>();
+const disappearWrapped = new WeakSet<object>();
 
 /**
  * @Subscribe 装饰器
@@ -96,14 +98,17 @@ export function Subscribe<TEvents extends object>(
 
     let state = targetStates.get(target);
     if (!state) {
-      state = { componentId: subscriptionManager.nextComponentId() };
+      state = { componentId: subscriptionManager.nextComponentId(), instances: new Set<object>() };
       targetStates.set(target, state);
     }
-    const componentId = state.componentId;
+    const decoratorState = state;
+    const componentId = decoratorState.componentId;
 
-    // 事件分发时动态读取当前组件实例作为 this，保证装饰器方法可访问组件字段
+    // 事件分发时逐个分发到所有活跃组件实例，保证多实例组件的 this 与字段互不覆盖
     const wrappedHandler: EventHandler<any> = (payload: any): void => {
-      void originalMethod.apply(state!.instance ?? target, [payload]);
+      for (const instance of Array.from(decoratorState.instances)) {
+        void originalMethod.apply(instance, [payload]);
+      }
     };
 
     // 订阅事件
@@ -117,24 +122,43 @@ export function Subscribe<TEvents extends object>(
       unsubscribe,
     });
 
-    // 修改 aboutToDisappear 生命周期钩子（每个原型只包装一次）
-    if (!lifecycleWrapped.has(target) && typeof (target as { aboutToDisappear?: unknown }).aboutToDisappear === 'function') {
-      lifecycleWrapped.add(target);
+    // 修改 aboutToAppear 生命周期钩子（每个原型只包装一次；无显式访问装饰器方法时也能注册实例）
+    if (!appearWrapped.has(target) && typeof (target as { aboutToAppear?: unknown }).aboutToAppear === 'function') {
+      appearWrapped.add(target);
+      const proto = target as { aboutToAppear: () => void };
+      const originalAboutToAppear = proto.aboutToAppear;
+      proto.aboutToAppear = function (this: unknown): void {
+        if (this !== undefined && this !== null && typeof this === 'object') {
+          decoratorState.instances.add(this as object);
+        }
+        originalAboutToAppear.call(this);
+      };
+    }
+
+    // 修改 aboutToDisappear 生命周期钩子（每个原型只包装一次；最后一个实例销毁时统一退订）
+    if (!disappearWrapped.has(target) && typeof (target as { aboutToDisappear?: unknown }).aboutToDisappear === 'function') {
+      disappearWrapped.add(target);
       const proto = target as { aboutToDisappear: () => void };
       const originalAboutToDisappear = proto.aboutToDisappear;
       proto.aboutToDisappear = function (this: unknown): void {
-        subscriptionManager.unregisterAll(componentId);
+        decoratorState.instances.delete(this as object);
+        if (decoratorState.instances.size === 0) {
+          subscriptionManager.unregisterAll(componentId);
+        }
         originalAboutToDisappear.call(this);
       };
     }
 
-    // 返回新描述符（供 TS __decorate 应用）：getter 记录最近访问的组件实例并返回绑定方法
+    // 返回新描述符（供 TS __decorate 应用）：getter 登记访问该方法的组件实例并返回绑定方法
     return {
       configurable: true,
       enumerable: descriptor.enumerable,
       get(this: unknown) {
-        state!.instance = this;
-        const bound = (...args: unknown[]): unknown => originalMethod.apply(this, args);
+        if (this !== undefined && this !== null && typeof this === 'object') {
+          decoratorState.instances.add(this as object);
+        }
+        const receiver = this ?? target;
+        const bound = (...args: unknown[]): unknown => originalMethod.apply(receiver, args);
         (bound as { __componentId?: string }).__componentId = componentId;
         return bound;
       },

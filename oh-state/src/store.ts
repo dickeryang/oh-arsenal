@@ -33,6 +33,8 @@ export class StoreImpl<S extends object> implements Store<S> {
   private applyingRemote: boolean = false;
   // 同步广播去重：同一次批量通知（微任务合并）只广播一次
   private syncBroadcastScheduled: boolean = false;
+  // 正在从持久化加载：抑制回写（避免把刚读取的数据立即重新持久化）
+  private loading: boolean = false;
   
   constructor(name: string, definition: StoreDefinition<S>) {
     this.name = name;
@@ -41,6 +43,8 @@ export class StoreImpl<S extends object> implements Store<S> {
     
     // 将属性级变更接入订阅者通知调度（批量合并 + 错误保护由 notifySubscribers 保证）
     this.reactive.onChange(() => this.notifySubscribers());
+    // 状态变更自动调度持久化（immediate/lazy 策略；未配置 strategy 时为空操作）
+    this.reactive.onChange(() => this.schedulePersist());
     
     // 注册 actions
     if (definition.actions) {
@@ -281,11 +285,14 @@ export class StoreImpl<S extends object> implements Store<S> {
         if (loaded !== null && typeof loaded === 'object') {
           // 还原状态到 reactive（触发订阅者通知；不推入历史——load 是初始化而非用户变更）
           const prevApplying = this.applyingHistory;
+          const prevLoading = this.loading;
           this.applyingHistory = true; // 抑制历史推入（load 不应产生历史快照）
+          this.loading = true; // 抑制自动持久化回写
           try {
             this.reactive.batchUpdate(loaded);
           } finally {
             this.applyingHistory = prevApplying;
+            this.loading = prevLoading;
           }
           this.notifySubscribers();
         }
@@ -312,7 +319,13 @@ export class StoreImpl<S extends object> implements Store<S> {
     if (!this.persistConfig) {
       return;
     }
-    
+
+    // 取消尚未触发的 lazy 持久化定时器，避免 clear 后数据重新落盘
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = undefined;
+    }
+
     try {
       if (this.persistor) {
         await this.persistor.clear();
@@ -452,22 +465,29 @@ export class StoreImpl<S extends object> implements Store<S> {
    * 调度持久化（延迟策略）
    */
   private schedulePersist(): void {
-    if (!this.persistConfig) return;
-    
+    if (!this.persistConfig || this.loading) return;
+
+    const safePersist = (): void => {
+      void this.persist().catch((error) => {
+        Logger.error('state', `Auto persist failed for store: ${this.name}`, error);
+      });
+    };
+
     if (this.persistConfig.strategy === 'immediate') {
-      this.persist();
+      safePersist();
       return;
     }
-    
+
     if (this.persistConfig.strategy === 'lazy') {
       // 清除之前的定时器
       if (this.persistTimer) {
         clearTimeout(this.persistTimer);
       }
-      
+
       // 设置新的定时器（500ms 后持久化）
       this.persistTimer = setTimeout(() => {
-        this.persist();
+        this.persistTimer = undefined;
+        safePersist();
       }, 500);
     }
   }

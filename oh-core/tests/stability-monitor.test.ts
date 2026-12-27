@@ -733,5 +733,48 @@ describe('StabilityMonitor', () => {
       // 注：不实际 trigger process 事件（避免测试风险），仅验证 start 不抛错
       monitor.dispose();
     });
+
+    it('should auto-detect browser error source when window exists and process.on is absent', () => {
+      const handlers = new Map<string, Array<(event: unknown) => void>>();
+      const fakeWindow = {
+        addEventListener: (type: string, fn: (event: unknown) => void) => {
+          handlers.set(type, [...(handlers.get(type) ?? []), fn]);
+        },
+        removeEventListener: (type: string, fn: (event: unknown) => void) => {
+          handlers.set(type, (handlers.get(type) ?? []).filter((h) => h !== fn));
+        },
+      };
+      const globalAny = globalThis as Record<string, any>;
+      const originalWindow = globalAny.window;
+      const originalProcessOn = process.on;
+      try {
+        globalAny.window = fakeWindow;
+        (process as unknown as Record<string, unknown>).on = undefined;
+
+        const monitor = createStabilityMonitor({ logOnError: false });
+        monitor.start();
+        expect(handlers.get('error')).toHaveLength(1);
+        expect(handlers.get('unhandledrejection')).toHaveLength(1);
+
+        handlers.get('error')![0]({ message: 'script failed', error: new Error('browser-boom') });
+        handlers.get('unhandledrejection')![0]({ reason: new Error('rejection-boom') });
+        const messages = monitor.getRecentReports().map((r) => r.error.message);
+        expect(messages).toContain('browser-boom');
+        expect(messages).toContain('rejection-boom');
+        expect(monitor.getStats().crashCount).toBe(1); // uncaughtException 视为崩溃
+
+        monitor.stop();
+        expect(handlers.get('error')).toHaveLength(0);
+        expect(handlers.get('unhandledrejection')).toHaveLength(0);
+        monitor.dispose();
+      } finally {
+        (process as unknown as Record<string, unknown>).on = originalProcessOn;
+        if (originalWindow === undefined) {
+          delete globalAny.window;
+        } else {
+          globalAny.window = originalWindow;
+        }
+      }
+    });
   });
 });

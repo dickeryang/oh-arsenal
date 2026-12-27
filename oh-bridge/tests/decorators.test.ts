@@ -77,4 +77,28 @@ describe('@Subscribe 装饰器功能性测试', () => {
     unsubscribeAll(id);
     expect(getSubscriptionCount(id)).toBe(0);
   });
+
+  it('should deliver to every instance independently and unsubscribe only on last destroy', () => {
+    const { channel, DemoComponent } = createComponent();
+    const a = new DemoComponent();
+    const b = new DemoComponent();
+    a.prefix = 'A';
+    b.prefix = 'B';
+    void a.onLogin;
+    void b.onLogin;
+
+    channel.publish('user:login', { userId: 'u1' });
+    expect(a.received).toEqual(['A:login:u1']);
+    expect(b.received).toEqual(['B:login:u1']);
+
+    a.aboutToDisappear();
+    channel.publish('user:login', { userId: 'u2' });
+    expect(a.received).toEqual(['A:login:u1', 'disappear']);
+    expect(b.received).toEqual(['B:login:u1', 'B:login:u2']);
+
+    const id = (b.onLogin as unknown as { __componentId: string }).__componentId;
+    expect(getSubscriptionCount(id)).toBe(2); // onLogin + onCart 均仍有效
+    b.aboutToDisappear();
+    expect(getSubscriptionCount(id)).toBe(0);
+  });
 });

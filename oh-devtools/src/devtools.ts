@@ -76,7 +76,7 @@ class DevToolsImpl {
    * @param store - StoreImpl 实例（需暴露 getActions/getGetters/subscribe）
    */
   registerStore(name: string, store: StoreLike): void {
-    if (!this.config.enabled) return;
+    if (this.disposed || !this.config.enabled) return;
     this.stores.set(name, new StoreRegistrar(name, store));
     this.notifyListeners();
   }
@@ -102,7 +102,7 @@ class DevToolsImpl {
    * @param container - Container 实例（需暴露 getStats）
    */
   registerContainer(name: string, container: ContainerLike): void {
-    if (!this.config.enabled) return;
+    if (this.disposed || !this.config.enabled) return;
     this.containers.set(name, new ContainerRegistrar(name, container));
     this.notifyListeners();
   }
@@ -124,7 +124,7 @@ class DevToolsImpl {
    * @param eventBus - EventBus 实例（需暴露 getStats/getChannelNames）
    */
   registerEventBus(name: string, eventBus: EventBusLike): void {
-    if (!this.config.enabled) return;
+    if (this.disposed || !this.config.enabled) return;
     this.eventBuses.set(name, new EventBusRegistrar(name, eventBus));
     this.notifyListeners();
   }
@@ -146,7 +146,7 @@ class DevToolsImpl {
    * @param persistor - Persistor 实例（需暴露 getStats）
    */
   registerPersistor(name: string, persistor: PersistorLike): void {
-    if (!this.config.enabled) return;
+    if (this.disposed || !this.config.enabled) return;
     this.persistors.set(name, new PersistorRegistrar(name, persistor));
     this.notifyListeners();
   }
@@ -178,7 +178,7 @@ class DevToolsImpl {
    * ```
    */
   registerProfiler(profiler: ProfilerDataSource): void {
-    if (!this.config.enabled) return;
+    if (this.disposed || !this.config.enabled) return;
     this.profiler = profiler;
     this.notifyListeners();
   }
