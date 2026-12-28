@@ -121,7 +121,6 @@ export const cartStore = defineStore<CartState>('cart', {
     persistCart() {
       const repo = container.resolve<CartRepository>('cartRepo');
       void repo.saveCart(this.state.items.map((item) => ({ ...item })));
-      void this.persist();
     },
     async loadPersisted() { await this.load(); },
   },
@@ -139,7 +138,7 @@ export const cartStore = defineStore<CartState>('cart', {
     strategy: 'lazy',
     delay: 500,
     version: 1,
-    persistor: (cfg) => createPersistor(cfg),
+    persistor: () => cartPersistor,
   },
 });
 

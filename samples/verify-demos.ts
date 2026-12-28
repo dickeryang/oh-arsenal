@@ -23,6 +23,9 @@ import {
   type Order,
 } from './e-commerce/store';
 import { container, CartRepository } from './e-commerce/repositories';
+import { runEnterpriseScenario, disposeEnterpriseSample } from './enterprise-config/config';
+import { runObservabilityScenario, disposeObservabilitySample, healthStore, DEVTOOLS_METHODS } from './observability/monitoring';
+import { runAdvancedScenario, disposeAdvancedSample, profileStore } from './advanced-patterns/patterns';
 
 function check(name: string, fn: () => void | Promise<void>): Promise<void> {
   return Promise.resolve().then(fn).then(() => {
@@ -31,6 +34,26 @@ function check(name: string, fn: () => void | Promise<void>): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  try {
+    await runAllSamples();
+  } finally {
+    // 无论成功或失败都清理延迟持久化定时器与示例资源
+    await Promise.all([
+      counterStore.clear(),
+      todoStore.clear(),
+      cartStore.clear(),
+      healthStore.clear(),
+      profileStore.clear(),
+    ]);
+    disposeEnterpriseSample();
+    disposeObservabilitySample();
+    disposeAdvancedSample();
+    DevTools.dispose();
+  }
+  console.log('\n全部示例验证通过！');
+}
+
+async function runAllSamples(): Promise<void> {
   console.log('=== 1. counter 示例 ===');
   await check('increment / decrement / reset + getters', () => {
     counterStore.callAction('increment');
@@ -146,7 +169,50 @@ async function main(): Promise<void> {
     console.log(`  已注册模块: ${snap.registeredModules.join(', ')}`);
   });
 
-  console.log('\n全部示例验证通过！');
+  console.log('=== 5. enterprise-config 示例 ===');
+  await check('配置分层 / 开关 / AB / 远程回退 / 安全审计', async () => {
+    const result = await runEnterpriseScenario();
+    assert.strictEqual(result.apiUrl, 'https://api.example.com');
+    assert.strictEqual(result.apiTimeout, 3000);
+    assert.strictEqual(result.checkoutEnabled, true);
+    assert.strictEqual(result.adminConsoleEnabled, true);
+    assert.strictEqual(result.variant, 'control');
+    assert.strictEqual(result.fallbackLimit, 256);
+    assert.strictEqual(result.remoteLimit, 1024);
+    assert.strictEqual(result.allowedDoc, 'public-content');
+    assert.strictEqual(result.deniedDoc, true);
+  });
+
+  console.log('=== 6. observability 示例 ===');
+  await check('Profiler / ErrorBoundary / ReporterCenter / StabilityMonitor / 远程 RPC', async () => {
+    const result = await runObservabilityScenario();
+    assert.strictEqual(result.protocolVersion, '1.0');
+    assert.deepStrictEqual(result.methods, DEVTOOLS_METHODS);
+    assert.ok(result.snapshotModules.includes('state'));
+    assert.ok(result.snapshotModules.includes('profiler'));
+    assert.strictEqual(result.recoveredEmpty, true);
+    assert.ok(result.reportMessages.includes('recovered-by-boundary'));
+    assert.ok(result.reportMessages.includes('sample-request-failed'));
+    assert.ok(result.crashOperations.includes('before-request'));
+    assert.strictEqual(result.requestDurationRecorded, true);
+  });
+
+  console.log('=== 7. advanced-patterns 示例 ===');
+  await check('条件注入 / 回放中间件过滤 / 组合持久化 / 装饰器多实例', async () => {
+    const result = await runAdvancedScenario();
+    assert.strictEqual(result.storageProvider, 'remote-storage');
+    assert.strictEqual(result.doubled, 8);
+    assert.strictEqual(result.lazyLoaded, 'analytics-ready');
+    assert.deepStrictEqual(result.dynamicPlugin, { id: 'loaded:analytics-plugin@1.0' });
+    assert.deepStrictEqual(result.replayedAndLive, [6, 10]);
+    assert.strictEqual(result.persistedEvents, 2);
+    assert.deepStrictEqual(result.listenerReceived, [6, 10]);
+    assert.ok(result.encryptedRaw?.startsWith('ENC:'));
+    assert.ok(!(result.encryptedRaw ?? '').includes('super-secret'));
+    assert.strictEqual(result.migratedName, 'bob:0');
+    assert.ok(result.historyCount >= 2);
+  });
+
 }
 
 main().catch((error) => {

@@ -98,25 +98,21 @@ export const todoStore = defineStore<TodoState>('todo', {
       const todo: Todo = { id: `todo_${Date.now()}`, text: trimmed, done: false, createdAt: Date.now() };
       this.state.items.unshift(todo);
       todoChannel.publish('todo:added', { todo });
-      void this.persist();
     },
     toggleItem(id: string) {
       const todo = this.state.items.find((item) => item.id === id);
       if (!todo) { return; }
       todo.done = !todo.done;
       todoChannel.publish('todo:toggled', { todo });
-      void this.persist();
     },
     removeItem(id: string) {
       const index = this.state.items.findIndex((item) => item.id === id);
       if (index === -1) { return; }
       this.state.items.splice(index, 1);
       todoChannel.publish('todo:removed', { id });
-      void this.persist();
     },
     setFilter(filter: TodoFilter) {
       this.state.filter = filter;
-      void this.persist();
     },
     clearCompleted() {
       const remaining = this.state.items.filter((item) => !item.done);
@@ -124,7 +120,6 @@ export const todoStore = defineStore<TodoState>('todo', {
         if (item.done) { todoChannel.publish('todo:removed', { id: item.id }); }
       });
       this.state.items = remaining;
-      void this.persist();
     },
     async loadPersisted() {
       this.state.loading = true;
@@ -149,7 +144,7 @@ export const todoStore = defineStore<TodoState>('todo', {
     strategy: 'lazy',
     delay: 500,
     version: 1,
-    persistor: (cfg) => createPersistor(cfg),
+    persistor: () => todoPersistor,
   },
   history: { maxSize: 50 },
 });
@@ -280,16 +275,10 @@ onTodoAdded(event: { todo: Todo }) {
 }
 ```
 
-### 3. 及时持久化状态
+### 3. 自动延迟持久化
 
-```typescript
-actions: {
-  addItem(text: string) {
-    // ...
-    void this.persist();
-  }
-}
-```
+`persist.strategy: 'lazy'` 下，Store 会在状态变更后自动合并连续更新并在 500ms 后持久化，
+action 中不需要手动调用 `this.persist()`；需要立即落盘时才显式调用 `await todoStore.persist()`。
 
 > 更新持久化状态后若要重新加载，应通过 `todoStore.callAction('loadPersisted')`；
 > `Store` 的 actions 中只能调用 Store 自带方法，自定义方法不会被绑定到 `this`。

@@ -61,9 +61,9 @@ export const counterPersistor = createPersistor({
 export const counterStore = defineStore<CounterState>('counter', {
   state: () => ({ count: 0 }),
   actions: {
-    increment() { this.state.count++; void this.persist(); },
-    decrement() { this.state.count--; void this.persist(); },
-    reset() { this.state.count = 0; void this.persist(); },
+    increment() { this.state.count++; },
+    decrement() { this.state.count--; },
+    reset() { this.state.count = 0; },
     async loadPersisted() { await this.load(); },
   },
   getters: {
@@ -77,7 +77,7 @@ export const counterStore = defineStore<CounterState>('counter', {
     strategy: 'lazy',
     delay: 500,
     version: 1,
-    persistor: (cfg) => createPersistor(cfg),
+    persistor: () => counterPersistor,
   },
   history: { maxSize: 50 },
 });
@@ -87,6 +87,7 @@ DevTools.registerPersistor('counter', counterPersistor);
 ```
 
 > `PersistConfig.persistor` 是注入真实持久化器的关键；未注入时 `store.persist()` 仅输出日志。
+> `strategy: 'lazy'` 会在状态变更后自动合并并延迟持久化，无需在每个 action 中手动调用 `this.persist()`。
 > actions/getters 中通过 `this.state` 访问状态；当前源码没有导出 `@UseStore` 装饰器。
 
 ### 2. 创建组件

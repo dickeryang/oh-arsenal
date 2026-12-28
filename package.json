@@ -12,7 +12,8 @@
     "devtools:bridge": "npm run build && node scripts/devtools-bridge.mjs",
     "test": "jest",
     "test:coverage": "jest --coverage",
-    "test:performance": "jest --selectProjects performance --passWithNoTests || echo 'No performance tests configured, skipping'"
+    "test:performance": "jest --selectProjects performance --passWithNoTests || echo 'No performance tests configured, skipping'",
+    "verify:samples": "node node_modules/typescript/bin/tsc -p samples/tsconfig.json && node .demo-dist/samples/verify-demos.js"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",

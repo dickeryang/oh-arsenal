@@ -173,6 +173,7 @@ userStore.token = 'abc123';  // 500ms 后自动写入
 
 - **Chrome DevTools 扩展**：`chrome-extension/` 提供状态/注入/事件/持久化/Profiler 快照面板；先运行 `npm run devtools:bridge`，再在 Chrome `chrome://extensions` 加载 `chrome-extension/` 目录（详见 [chrome-extension/README.md](chrome-extension/README.md)）
 - **HAR / NAPI 构建**：`npm run build:har` 生成 `dist/oh-arsenal-0.4.0.har` 与 `dist/liboharsenal_napi.so`；`npm run build:host` 生成供华为 AGC 云测用的未签名 HAP/APP（详见 [harmony/README.md](harmony/README.md)）
+- **示例验证**：`npm run verify:samples` 一键编译并运行 `samples/` 下全部示例的业务链路（无需真机，详见 [samples/README.md](samples/README.md)）
 
 ---
 

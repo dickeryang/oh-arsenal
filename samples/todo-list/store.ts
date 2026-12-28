@@ -68,7 +68,6 @@ export const todoStore = defineStore<TodoState>('todo', {
       };
       this.state.items.unshift(todo);
       todoChannel.publish('todo:added', { todo });
-      void this.persist();
     },
 
     toggleItem(id: string) {
@@ -78,7 +77,6 @@ export const todoStore = defineStore<TodoState>('todo', {
       }
       todo.done = !todo.done;
       todoChannel.publish('todo:toggled', { todo });
-      void this.persist();
     },
 
     removeItem(id: string) {
@@ -88,12 +86,10 @@ export const todoStore = defineStore<TodoState>('todo', {
       }
       this.state.items.splice(index, 1);
       todoChannel.publish('todo:removed', { id });
-      void this.persist();
     },
 
     setFilter(filter: TodoFilter) {
       this.state.filter = filter;
-      void this.persist();
     },
 
     clearCompleted() {
@@ -104,7 +100,6 @@ export const todoStore = defineStore<TodoState>('todo', {
         }
       });
       this.state.items = remaining;
-      void this.persist();
     },
 
     async loadPersisted() {
@@ -145,7 +140,7 @@ export const todoStore = defineStore<TodoState>('todo', {
     strategy: 'lazy',
     delay: 500,
     version: 1,
-    persistor: (cfg) => createPersistor(cfg),
+    persistor: () => todoPersistor,
   },
 
   history: { maxSize: 50 },

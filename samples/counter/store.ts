@@ -3,7 +3,8 @@
  *
  * 使用 oh-state 的 defineStore + oh-persist 的 createPersistor，
  * 并通过 persist.persistor 工厂将真实持久化器注入 Store，
- * 使 store.persist() / store.load() 具备实际读写能力。
+ * 使 store.persist() / store.load() 具备实际读写能力；
+ * persist.strategy='lazy' 时状态变更由 Store 自动合并并延迟持久化，无需在 action 中手动调用。
  *
  * 注意：oh-persist 的 PreferencesAdapter 当前为内存实现，
  * 在 HarmonyOS 设备上可替换为 @ohos.data.preferences 适配实现。
@@ -33,17 +34,14 @@ export const counterStore = defineStore<CounterState>('counter', {
   actions: {
     increment() {
       this.state.count++;
-      void this.persist();
     },
 
     decrement() {
       this.state.count--;
-      void this.persist();
     },
 
     reset() {
       this.state.count = 0;
-      void this.persist();
     },
 
     async loadPersisted() {
@@ -69,7 +67,8 @@ export const counterStore = defineStore<CounterState>('counter', {
     strategy: 'lazy',
     delay: 500,
     version: 1,
-    persistor: (cfg) => createPersistor(cfg),
+    // 复用同一个 Persistor 实例，确保 DevTools 观测到的统计与 Store 实际写入一致
+    persistor: () => counterPersistor,
   },
 
   // 启用状态历史：支持撤销/重做

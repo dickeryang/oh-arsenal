@@ -155,9 +155,9 @@ export const cartStore = defineStore<CartState>('cart', {
     },
 
     persistCart() {
+      // 同步购物车快照到 DI 仓储；Store 自身的 lazy 持久化由状态变更自动调度
       const repo = container.resolve<CartRepository>('cartRepo');
       void repo.saveCart(this.state.items.map((item) => ({ ...item })));
-      void this.persist();
     },
   },
 
@@ -176,7 +176,7 @@ export const cartStore = defineStore<CartState>('cart', {
     strategy: 'lazy',
     delay: 500,
     version: 1,
-    persistor: (cfg) => createPersistor(cfg),
+    persistor: () => cartPersistor,
   },
 });
 

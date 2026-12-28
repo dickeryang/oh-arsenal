@@ -80,8 +80,9 @@ npm test
 npm run lint
 npm run type-check
 
-# 4. 构建输出（dist/）
+# 4. 构建输出（dist/）与示例验证（无需真机）
 npm run build
+npm run verify:samples
 
 # 5. 构建 HAR 与 NAPI .so（需 DevEco Studio；产物在 dist/）
 npm run build:har
@@ -411,10 +412,14 @@ oh-arsenal/
 │   ├── oh-inject/
 │   ├── oh-state/
 │   └── ...
-├── samples/
+├── samples/                  # 所有示例项目统一放在此目录（见 samples/README.md）
 │   ├── counter/
 │   ├── todo-list/
-│   └── ...
+│   ├── e-commerce/
+│   ├── devtools-panel/
+│   ├── enterprise-config/
+│   ├── observability/
+│   └── advanced-patterns/
 └── docs/
     ├── API_REFERENCE.md
     ├── DEV_GUIDE.md
